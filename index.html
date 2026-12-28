@@ -3,55 +3,57 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://fapi.binance.com wss://fstream.binance.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
-<meta name="description" content="Live 3-minute BUY, SELL and HOLD signals with an honest backtest.">
-<title>3-Minute Signals</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://fapi.binance.com wss://fstream.binance.com https://api.gold-api.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<meta name="description" content="Live M5 and M15 gold signals from six strategies, each tested on eight years of XAUUSD.">
+<title>Gold Signals M5 / M15</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23151b23'/><path d='M6 21l7-7 5 5 8-10' stroke='%23e8b84a' stroke-width='3' fill='none'/></svg>">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="g5">
 <header>
-  <h1>3-Minute Signals</h1>
-  <nav id="tabs" aria-label="Instrument"></nav>
+  <h1>Gold Signals</h1>
+  <div class="seg" id="tf" role="group" aria-label="Timeframe"><button data-v="M5">M5</button><button data-v="M15">M15</button></div>
+  <a class="page" href="scalp.html">3-minute page</a>
   <button id="sound" aria-pressed="false">Sound off</button>
   <div id="conn" role="status" data-state="connecting"><i></i><span>Connecting</span></div>
 </header>
 <main>
+  <section id="best" aria-label="Best strategies right now"></section>
   <section id="hero" data-side="wait" aria-live="polite">
     <div class="call"><span id="icon">…</span><div><strong id="word">WAIT</strong><p id="reason">Connecting to the exchange</p></div></div>
-    <div class="quote"><span id="pname"></span><b id="price">–</b><small id="spread"></small></div>
+    <div class="quote"><span>Gold contract (XAUUSDT, Binance)</span><b id="price">–</b><small id="spread"></small><small id="spot"></small></div>
     <div class="clock"><b id="timer">–</b><small id="timerLabel"></small></div>
     <div id="ticket"></div>
   </section>
   <aside id="verdict"></aside>
-  <section id="methods" aria-label="Choose which method gives the signals"></section>
+  <section id="methods" aria-label="Choose a strategy"></section>
+  <div id="filters">
+    <label>Trading session <select id="session"></select></label>
+    <label>Your trading cost <select id="cost"></select></label>
+    <label>Your account ($) <input id="budget" type="number" min="1" step="any"></label>
+  </div>
 
-  <section class="card" id="gold" hidden>
-    <div><h2>Gold risk check</h2><p id="gVerdict"></p><table id="gRules"></table><p class="note" id="gNote"></p></div>
-    <form id="gSet"><h2>Your limits</h2>
-      <label>Budget ($)<input name="budget" type="number" min="1" step="any"></label>
-      <label>Risk per trade (%)<input name="riskPct" type="number" min="0.01" max="100" step="any"></label>
-      <label>Largest order ($)<input name="maxOrder" type="number" min="1" step="any"></label>
-      <label>Largest position (% of budget)<input name="maxPositionPct" type="number" min="1" max="100" step="any"></label>
-      <label>Cash to keep back (%)<input name="bufferPct" type="number" min="0" max="99" step="any"></label>
-      <label>Most signals a day<input name="maxPerDay" type="number" min="1" step="1"></label>
-      <label>Allow short selling (SELL signals)<input name="allowShort" type="checkbox"></label>
-      <label>Allow leverage<input name="allowMargin" type="checkbox"></label></form>
-    <div><h2>Gold price alerts</h2>
-      <form id="aForm"><select name="type" aria-label="Alert type"><option value="above">Rises to</option><option value="below">Falls to (stop)</option><option value="move">Moves by % from last close</option></select><input name="value" type="number" min="0.01" step="any" required aria-label="Price or percent"><button>Add alert</button></form>
-      <ul id="aList"></ul><p class="note">Each alert rings once, and only while this page is open on Gold with live data. An alert never places a trade.</p></div>
-  </section>
-  <section class="card" id="plan"><h2 id="planTitle">Trade plan</h2><dl id="levels"></dl><p class="note" id="planNote"></p></section>
-  <section class="card" id="chartCard"><h2>1-minute chart <small><i class="k e9"></i>EMA 9 <i class="k e21"></i>EMA 21 <i class="k bb"></i>Bollinger <i class="z up"></i>Buy zone <i class="z dn"></i>Sell zone</small></h2><div id="chart"></div></section>
-  <section class="card" id="why"><h2>Indicator detail</h2><p class="note">Updates as the current candle forms. A signal is only confirmed when the candle closes.</p>
-    <div class="gauge"><span>SELL</span><div id="bar"><i id="needle"></i><u id="tl"></u><u id="tr"></u></div><span>BUY</span></div><table id="inds"></table></section>
-  <section class="card" id="perf"><h2>Performance after costs</h2>
-    <label class="cost">Your cost per round trip <select id="cost"></select><span id="customWrap" hidden><input id="custom" type="number" min="0" max="5" step="0.001" aria-label="Custom cost percent"> %</span></label>
-    <table id="stats"></table><p class="note" id="perfNote"></p><h3>Backtest by method</h3><table id="byMethod"></table></section>
-  <section class="card wide" id="hist"><h2>Signal history</h2><p class="note" id="histNote"></p><div class="scroll"><table id="log"></table></div></section>
+  <section class="card" id="checks"><h2 id="checksTitle">Confirmation checklist</h2><p class="note" id="checksNote"></p><ul id="checkList"></ul></section>
+  <section class="card" id="chartCard"><h2><span id="chartTitle">Chart</span> <small><i class="z up"></i>Bullish block or gap <i class="z dn"></i>Bearish block or gap <i class="z liq"></i>Estimated liquidity</small><button id="heat" aria-pressed="true">Heatmap on</button></h2><div id="chart"></div></section>
+  <div class="stack">
+    <section class="card"><h2>Market now</h2><dl id="context"></dl></section>
+    <section class="card"><h2>Risk limits today</h2><dl id="risk"></dl><p class="note">Counted for the chosen strategy only. The page never places trades.</p></section>
+  </div>
+
+  <section class="card half"><h2>Confirmation score</h2><div id="score"></div><p class="note" id="scoreNote"></p></section>
+  <section class="card half" id="liq"><h2>Liquidity map</h2><p class="note">Estimated from past highs and lows, where stop orders often sit. This isn't order-book data.</p><div class="scroll"><table id="pools"></table></div></section>
+
+  <section class="card full" id="bt"><h2>Backtest: all six strategies</h2><p id="btBest"></p>
+    <div class="seg" id="period" role="group" aria-label="Test period"><button data-v="test">Unseen years</button><button data-v="train">Training years</button><button data-v="all">All years</button></div>
+    <p class="note" id="btNote"></p><div class="scroll tall"><table id="btTable"></table></div>
+    <h3>Account growth after costs, <span id="curveName"></span></h3><p class="note" id="curveNote"></p><div id="curve"></div>
+    <details><summary>More checks on these results</summary><div id="extra"></div></details></section>
+  <section class="card full" id="hist"><h2>Signal history</h2>
+    <div class="seg" id="which" role="group" aria-label="Which signals"><button data-v="one">This strategy</button><button data-v="all">All six</button></div>
+    <p class="note" id="histNote"></p><div class="scroll"><table id="log"></table></div></section>
 </main>
-<footer><b>Risk warning.</b> This is a decision-support tool, not financial advice, and it never places trades. Very short-term trading is high risk and costs usually outweigh the moves. Never trade money you can't afford to lose. Prices: Binance USD-M perpetual futures, which can differ from your broker's. Gold risk rules adapted from <a href="https://github.com/Jakeschincariol/trader-skill" rel="noopener">trader-skill</a> (MIT). Chart by <a href="https://www.tradingview.com/" rel="noopener">TradingView</a>.</footer>
+<footer><b>Risk warning.</b> This is a decision-support tool, not financial advice, and it never places trades or connects to an account. Leveraged gold trading is high risk. Never trade money you can't afford to lose. Live candles come from Binance's gold contract (XAUUSDT), not spot XAUUSD. Backtests use spot XAUUSD from HistData. The spot price shown is from gold-api.com. Chart by <a href="https://www.tradingview.com/" rel="noopener">TradingView</a>.</footer>
 <script src="vendor/lightweight-charts.js"></script>
-<script type="module" src="app.js"></script>
+<script type="module" src="gold.js"></script>
 </body>
 </html>
