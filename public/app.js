@@ -98,7 +98,7 @@ function render() {
   $('hero').dataset.side = side; set('word', word); set('icon', icon); set('reason', reason); set('timer', timer); set('timerLabel', label);
   document.title = `${side === 'buy' ? '🟢 BUY' : side === 'sell' ? '🔴 SELL' : side === 'hold' ? '🟡 HOLD' : '⚪ No signal'} ${S.name}`;
   drawLevels(v);
-  if (!S.model || !S.engine) return;
+  if (!S.model || !S.engine) return blankPlan(live);
 
   if (v) {
     const m = similar(v.score), d = (a, b) => `${a > b ? '+' : '−'}${fmt(Math.abs(a - b))} from entry`;
@@ -112,11 +112,15 @@ function render() {
       ['Estimated duration', `${m.mins.toFixed(1)} min`, `closes at ${HOLD_BARS} min at the latest`]]));
     set('planNote', S.model.metals ? 'Prices are for the Binance contract. On another broker, use the distances from entry, not the exact prices.' : 'Decision support only. No order is placed.');
   } else {
-    set('planTitle', 'Trade plan');
-    html('levels', rows([['Entry price', '–'], ['Exit price', '–'], ['Stop-loss', '–'], ['Expected movement', '–'], ['Confidence', '–'], ['Estimated duration', '–']]));
-    set('planNote', live ? 'Levels appear here when a BUY or SELL signal fires.' : 'Paused while there is no live data.');
+    blankPlan(live);
   }
   renderIndicators(live);
+}
+
+function blankPlan(live) {
+  set('planTitle', 'Trade plan');
+  html('levels', rows([['Entry price', '–'], ['Exit price', '–'], ['Stop-loss', '–'], ['Expected movement', '–'], ['Confidence', '–'], ['Estimated duration', '–']]));
+  set('planNote', live ? 'Levels appear here when a BUY or SELL signal fires.' : 'Paused while there is no live data.');
 }
 
 function renderIndicators(live) {
@@ -194,8 +198,11 @@ async function select(symbol) {
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === symbol));
   candles.setData([]); candles.setMarkers([]); candles.applyOptions({ priceFormat: { type: 'price', precision: dp, minMove: 10 ** -dp } });
   for (const k in lines) lines[k].setData([]);
-  $('levels')._h = null; html('verdict', 'Loading test results'); $('verdict').dataset.v = '';
-  redraw();
+  // never leave the last instrument's numbers under the new name
+  html('verdict', 'Loading test results'); $('verdict').dataset.v = '';
+  for (const id of ['inds', 'stats', 'log']) html(id, '');
+  set('perfNote', ''); set('histNote', ''); $('needle').style.left = '50%';
+  render();
   try {
     const r = await fetch(`models/${symbol}.json`);
     if (!r.ok) throw 0;
