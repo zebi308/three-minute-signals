@@ -1,15 +1,17 @@
-import { Engine, FEATURES, HOLD_BARS, MIN, decide, levels, summarise } from './engine.js';
+import { Engine, FEATURES, HOLD_BARS, METHODS, MIN, decide, levels, summarise } from './engine.js';
 import { Feed } from './feed.js';
 
 const $ = id => document.getElementById(id);
 const INSTRUMENTS = [['XAUUSDT', 'Gold', 2], ['XAGUSDT', 'Silver', 3], ['BTCUSDT', 'Bitcoin', 1], ['ETHUSDT', 'Ethereum', 2], ['SOLUSDT', 'Solana', 2], ['XRPUSDT', 'XRP', 4]];
 const COSTS = [[1.5, 'Gold broker: 0.015% ($0.30 spread + commission)'], [4.5, 'Exchange maker orders: 0.045%'], [10.5, 'Exchange taker orders: 0.105%']];
+const NAMES = { all: 'All together', ind: 'Indicators', crt: 'CRT', smc: 'SMC', ict: 'ICT' };
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const pct = bp => `${bp >= 0 ? '+' : ''}${(bp / 100).toFixed(3)}%`;
 const clock = t => new Date(t).toLocaleTimeString([], { hour12: false });
 const cls = x => (x > 0 ? 'buy' : x < 0 ? 'sell' : 'dim');
 
-let S = null, sound = false, audio = null, cost = 0;
+let S = null, sound = false, audio = null, cost = 0, method = store.get('method');
+if (!NAMES[method]) method = 'all';
 
 // ---------- chart ----------
 const LC = window.LightweightCharts;
@@ -18,6 +20,21 @@ const candles = chart.addCandlestickSeries({ upColor: '#2ebd85', downColor: '#f6
 const line = color => chart.addLineSeries({ color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
 const lines = { ema9: line('#e8b84a'), ema21: line('#5aa9f8'), bbUp: line('#56616e'), bbLow: line('#56616e') };
 let priceLines = [], lineKey = '';
+// shades order blocks and fair value gaps from where they formed to the right-hand edge
+const zonesView = { zones: [], attached(p) { this.p = p; }, updateAllViews() {}, paneViews() { return [{ zOrder: () => 'bottom', renderer: () => ({ draw: target => target.useBitmapCoordinateSpace(({ context: c, bitmapSize: z, horizontalPixelRatio: hr, verticalPixelRatio: vr }) => {
+  for (const q of this.zones) {
+    const x = chart.timeScale().timeToCoordinate(ct(q.t)) ?? 0, y1 = candles.priceToCoordinate(q.hi), y2 = candles.priceToCoordinate(q.lo);
+    if (y1 === null || y2 === null) continue;
+    c.fillStyle = q.side > 0 ? '#2ebd8530' : '#f6535d30';
+    c.fillRect(x * hr, y1 * vr, z.width - x * hr, Math.max(1, (y2 - y1) * vr));
+  }
+}) }) }]; } };
+candles.attachPrimitive(zonesView);
+function drawZones() {
+  const px = S.engine?.last?.ind.close;
+  zonesView.zones = px ? [...S.engine.st.zones].sort((a, b) => Math.abs((a.hi + a.lo) / 2 - px) - Math.abs((b.hi + b.lo) / 2 - px)).slice(0, 6) : [];
+  zonesView.p?.requestUpdate();
+}
 const ct = t => (t - new Date(t).getTimezoneOffset() * MIN) / 1000; // the chart draws UTC, so shift to local time
 const cbar = b => ({ time: ct(b.t), open: b.o, high: b.h, low: b.l, close: b.c });
 
@@ -37,8 +54,8 @@ function active() {
   const { engine: e, forming: f } = S, p = e.pos || e.pending;
   if (!p) return null;
   const entryT = p.entryT ?? p.t + MIN;
-  const lv = e.pos ? p : levels(p.side, f && f.t === entryT ? f.o : e.last.ind.close, p.atr, S.model);
-  const v = { side: p.side, score: Math.abs(p.score), atr: p.atr, entryT, endT: entryT + HOLD_BARS * MIN, entry: lv.entry, stop: lv.stop, target: lv.target, done: null };
+  const lv = e.pos ? p : levels(p, f && f.t === entryT ? f.o : e.last.ind.close);
+  const v = { side: p.side, score: Math.abs(p.score), why: p.why, entryT, endT: entryT + HOLD_BARS * MIN, entry: lv.entry, stop: lv.stop, target: lv.target, done: null };
   if (f && f.t >= entryT) {
     if (v.side > 0 ? f.l <= v.stop : f.h >= v.stop) v.done = 'Stop-loss hit';
     else if (v.side > 0 ? f.h >= v.target : f.l <= v.target) v.done = 'Exit price hit';
@@ -46,8 +63,10 @@ function active() {
   return v;
 }
 
-/** Measured, never invented: how the 300 closest-strength signals did in the unseen test period. */
-function similar(strength) {
+/** Measured, never invented: how similar signals did in the test period. Indicator signals are
+ *  matched on strength; the rule-based methods have no strength, so on direction. */
+function similar(strength, side) {
+  if (method !== 'ind') { const set = S.test.filter(t => t.side === side); return { ...summarise(set, cost), mins: set.reduce((a, t) => a + t.bars, 0) / set.length }; }
   const T = S.test, n = Math.min(300, T.length);
   let lo = 0, hi = T.length;
   while (lo < hi) { const m = (lo + hi) >> 1; if (T[m].score < strength) lo = m + 1; else hi = m; }
@@ -83,13 +102,12 @@ function render() {
     if (v && !v.done && now < v.endT) {
       side = v.side > 0 ? 'buy' : 'sell'; word = side.toUpperCase(); icon = v.side > 0 ? '▲' : '▼';
       const age = Math.max(0, Math.round((now - v.entryT) / 1000));
-      reason = age > 45 ? `Given ${Math.floor(age / 60)}m ${age % 60}s ago. Too late to enter.` : `Fresh signal, ${age}s old`;
+      reason = age > 45 ? `Given ${Math.floor(age / 60)}m ${age % 60}s ago. Too late to enter.` : `${v.why}. Fresh, ${age}s old.`;
       const left = Math.max(0, Math.ceil((v.endT - now) / 1000));
       timer = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; label = 'until time exit';
     } else {
       side = 'hold'; word = 'HOLD'; icon = '■';
-      const d = S.engine.last.d;
-      reason = v?.done ? `${v.done}. Waiting for the next setup.` : d.blocked || 'No clear opportunity right now';
+      reason = v?.done ? `${v.done}. Waiting for the next setup.` : S.engine.last.blocked || 'No clear opportunity right now';
       v = null;
       const left = Math.max(0, Math.ceil((MIN - (now % MIN)) / 1000));
       timer = `0:${String(left).padStart(2, '0')}`; label = 'to next check';
@@ -101,20 +119,21 @@ function render() {
   if (!S.model || !S.engine) return blankPlan(live);
 
   if (v) {
-    const m = similar(v.score), d = (a, b) => `${a > b ? '+' : '−'}${fmt(Math.abs(a - b))} from entry`;
+    const m = similar(v.score, v.side), d = (a, b) => `${a > b ? '+' : '−'}${fmt(Math.abs(a - b))} from entry`;
     set('planTitle', `Trade plan: ${word}`);
     html('levels', rows([
       ['Entry price', fmt(v.entry), 'Open of the candle after the signal'],
       ['Exit price', fmt(v.target), d(v.target, v.entry)],
       ['Stop-loss', fmt(v.stop), d(v.stop, v.entry)],
       ['Expected movement', `${pct(m.gross)} before costs`, `<span class="${cls(m.mean)}">${pct(m.mean)} after costs</span>`],
-      ['Confidence', `${m.winPct.toFixed(0)}%`, `won after costs, ${m.n} similar past signals`],
+      ['Confidence', m.n ? `${m.winPct.toFixed(0)}%` : 'Unknown', `won after costs, ${m.n.toLocaleString()} similar past signals`],
       ['Estimated duration', `${m.mins.toFixed(1)} min`, `closes at ${HOLD_BARS} min at the latest`]]));
     set('planNote', S.model.metals ? 'Prices are for the Binance contract. On another broker, use the distances from entry, not the exact prices.' : 'Decision support only. No order is placed.');
   } else {
     blankPlan(live);
   }
   renderIndicators(live);
+  renderMethods(live);
 }
 
 function blankPlan(live) {
@@ -134,18 +153,33 @@ function renderIndicators(live) {
   }).join(''));
 }
 
+const range = (a, b) => `${fmt(a)} to ${fmt(b)}`;
+function renderMethods(live) {
+  const e = S.engine, s = e.st, t = e.last.ind.t, v = e.recent(t), px = e.last.ind.close, dir = x => (x > 0 ? 'up' : 'down');
+  const badge = x => (!live ? '<b class="dim">–</b>' : x ? `<b class="${cls(x.side)}">${x.side > 0 ? '▲ BUY' : '▼ SELL'}</b>` : '<b class="dim">■ No setup</b>');
+  const ups = METHODS.filter(k => v[k]?.side > 0).length, dns = METHODS.filter(k => v[k]?.side < 0).length;
+  const crt = !s.prev ? 'Waiting for a full 15-minute range' : `Last 15-min range ${range(s.prev.l, s.prev.h)}. ${s.cur.l < s.prev.l && s.cur.h > s.prev.h ? 'Both ends swept, no read.' : s.cur.l < s.prev.l ? `Low swept, ${px > s.prev.l ? 'back inside' : 'still below'}.` : s.cur.h > s.prev.h ? `High swept, ${px < s.prev.h ? 'back inside' : 'still above'}.` : 'Neither end swept yet.'}`;
+  const near = s.zones.filter(z => z.side === s.trend).length;
+  const smc = !s.event ? 'Waiting for a break of structure' : `Trend ${dir(s.trend)}, last ${s.event.type} at ${fmt(s.event.price)}. Price in ${s.range.pos < 0.5 ? 'discount' : 'premium'} (${(s.range.pos * 100).toFixed(0)}% of range). ${near} open zone${near === 1 ? '' : 's'} with the trend.`;
+  const ict = `${s.kill ? `${s.kill} kill zone.` : 'Outside the kill zones.'} ${s.armed ? `Swept ${s.armed.name} and shifted ${dir(s.armed.side)}: waiting for a gap retest.` : s.sweep ? `Swept ${s.sweep.name}: waiting for a shift ${dir(s.sweep.side)}.` : 'No recent liquidity sweep.'}${s.pd ? ` Yesterday ${range(s.pd.lo, s.pd.hi)}.` : ''}`;
+  const tile = (k, b, text) => `<button data-m="${k}" aria-pressed="${k === method}"><span>${NAMES[k]} ${b}</span><em>${live ? text : 'Paused until live data returns'}</em></button>`;
+  html('methods', tile('all', badge(ups > 1 && !dns ? { side: 1 } : dns > 1 && !ups ? { side: -1 } : null), `${ups} say buy, ${dns} say sell. Needs 2 to agree and none against.`)
+    + tile('ind', badge(v.ind), 'EMA, RSI, MACD, Bollinger, momentum, price action and volume.') + tile('crt', badge(v.crt), crt) + tile('smc', badge(v.smc), smc) + tile('ict', badge(v.ict), ict));
+}
+
 function renderPerformance() {
   const t = summarise(S.byTime, cost), h = summarise([...S.history].reverse(), cost), d = x => new Date(x).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-  const verdict = t.low > 0 ? ['good', 'Made money after costs in testing.', 'Past results may not continue.'] : t.high < 0 ? ['bad', 'These signals lost money after costs in testing.', 'Use them for practice only, not real trades.'] : ['unsure', 'No proven edge.', 'Test results are too close to zero to call.'];
+  const verdict = t.low > 0 ? ['good', 'Made money after costs in testing.', 'Past results may not continue.'] : t.high < 0 ? ['bad', `${{ all: 'The combined', ind: 'The indicator' }[method] ?? NAMES[method]} signals lost money after costs in testing.`, 'Use them for practice only, not real trades.'] : ['unsure', 'No proven edge.', 'Test results are too close to zero to call.'];
   $('verdict').dataset.v = verdict[0];
-  html('verdict', `<b>${verdict[1]}</b> ${verdict[2]} On ${t.n.toLocaleString()} unseen ${S.name} signals, ${t.winPct.toFixed(0)}% won and the average result was ${pct(t.mean)} per trade.`);
+  html('verdict', `<b>${verdict[1]}</b> ${verdict[2]} On ${t.n.toLocaleString()} ${S.name} test signals (${NAMES[method]}), ${t.winPct.toFixed(0)}% won and the average result was ${pct(t.mean)} per trade.`);
   const cell = (s, f, c) => (s.n ? `<td class="${c ? c(s) : ''}">${f(s)}</td>` : '<td class="dim">–</td>');
   const row = (n, f, c) => `<tr><td>${n}</td>${cell(h, f, c)}${cell(t, f, c)}</tr>`;
   html('stats', '<tr><th></th><th>Recent</th><th>Backtest</th></tr>' + row('Signals', s => s.n.toLocaleString()) + row('Direction right', s => `${s.rightPct.toFixed(0)}%`) + row('Won after costs', s => `${s.winPct.toFixed(0)}%`)
     + row('Average return', s => pct(s.mean), s => cls(s.mean)) + row('Total, equal stakes', s => `${(s.total / 100).toFixed(1)}%`, s => cls(s.total)) + row('Worst drawdown', s => `${(s.dd / 100).toFixed(1)}%`) + row('Profit factor', s => s.pf.toFixed(2)));
-  set('perfNote', `Backtest: ${d(S.model.span.test)} to ${d(S.model.span.to)}, data the strategy never saw while it was being built.`);
+  set('perfNote', `Backtest: ${d(S.model.span.test)} to ${d(S.model.span.to)}, data no method was tuned on.`);
+  html('byMethod', '<tr><th>Method</th><th>Signals</th><th>Won</th><th>Average</th></tr>' + Object.keys(NAMES).map(k => { const s = summarise(S.tests[k], cost); return `<tr><td>${NAMES[k]}</td><td>${s.n.toLocaleString()}</td><td>${s.winPct.toFixed(0)}%</td><td class="${cls(s.mean)}">${pct(s.mean)}</td></tr>`; }).join(''));
   const seen = S.history.filter(x => x.live).length;
-  set('histNote', `${seen} seen live on this device. The rest were rebuilt by running the same rules on exchange candles, so nothing is missing from the last day. History is kept in this browser.`);
+  set('histNote', `${seen} seen live on this device. The rest were rebuilt by running the same rules on exchange candles, covering about the last two days. History is kept in this browser.`);
   html('log', '<tr><th>Time</th><th>Signal</th><th>Entry</th><th>Exit</th><th>Closed by</th><th>After costs</th><th>Result</th><th>Source</th></tr>' + (S.history.slice(0, 200).map(x => {
     const net = x.gross - cost;
     return `<tr><td>${new Date(x.t).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td class="${cls(x.side)}">${x.side > 0 ? '▲ BUY' : '▼ SELL'}</td><td>${fmt(x.entry)}</td><td>${fmt(x.exit)}</td><td>${{ stop: 'Stop-loss', target: 'Exit price', time: '3 min limit', 'data gap': 'Data gap' }[x.why]}</td><td class="${cls(net)}">${pct(net)}</td><td class="${cls(net)}">${net > 0 ? 'Profit' : 'Loss'}</td><td class="dim">${x.live ? 'Live' : 'Rebuilt'}</td></tr>`;
@@ -154,7 +188,7 @@ function renderPerformance() {
 
 // ---------- engine wiring ----------
 function addTrades(list) {
-  const key = `hist:${S.symbol}:${S.version}`, map = new Map(store.get(key, []).map(x => [x.t, x]));
+  const key = `hist:${S.symbol}:${S.version}:${method}`, map = new Map(store.get(key, []).map(x => [x.t, x]));
   const newest = Math.max(0, ...map.keys()); // recorded results are final: a rebuild may only add later ones
   for (const x of list) if (x.t > newest) map.set(x.t, x);
   S.history = [...map.values()].sort((a, b) => b.t - a.t).slice(0, 3000);
@@ -166,7 +200,7 @@ function step(b) {
   return r;
 }
 function onHistory(bars, forming) {
-  S.engine = new Engine(S.model); S.series = { ema9: [], ema21: [], bbUp: [], bbLow: [] }; S.firstT = bars[0].t; S.forming = forming;
+  S.bars = bars; S.engine = new Engine(S.model, method); S.series = { ema9: [], ema21: [], bbUp: [], bbLow: [] }; S.firstT = bars[0].t; S.forming = forming;
   const closed = [];
   for (const b of bars) { const { exit } = step(b); if (exit) closed.push({ ...exit, live: S.liveEntries.has(exit.t) }); }
   addTrades(closed);
@@ -174,13 +208,14 @@ function onHistory(bars, forming) {
   for (const k in lines) lines[k].setData(S.series[k]);
   if (!S.drawn) { S.drawn = true; chart.timeScale().setVisibleLogicalRange({ from: bars.length - 90, to: bars.length + 6 }); }
   S.preview = forming && S.engine.ind.peek(forming);
-  markers(); renderPerformance(); redraw();
+  markers(); drawZones(); renderPerformance(); redraw();
 }
 function onClosed(b) {
+  S.bars.push(b); if (S.bars.length > 4000) S.bars.shift();
   const r = step(b), i = S.engine.last.ind;
   candles.update(cbar(b));
   if (i.ready) for (const k in lines) lines[k].update({ time: ct(b.t), value: i[k] });
-  S.forming = null; S.preview = null;
+  S.forming = null; S.preview = null; drawZones();
   if (r.exit) { addTrades([{ ...r.exit, live: S.liveEntries.has(r.exit.t) }]); markers(); renderPerformance(); }
   if (r.signal && S.status.state === 'live') { S.liveEntries.add(b.t + MIN); beep(r.signal.side); }
   redraw();
@@ -189,6 +224,13 @@ function beep(side) {
   if (!sound || !audio) return;
   [0, 0.18].forEach((d, i) => { const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = side > 0 ? [520, 780][i] : [520, 350][i]; g.gain.value = 0.15; o.connect(g).connect(audio.destination); o.start(audio.currentTime + d); o.stop(audio.currentTime + d + 0.15); });
 }
+
+function useMethod(k) {
+  method = k; store.set('method', k); S.liveEntries.clear(); setTests();
+  if (S.bars) onHistory(S.bars, S.forming); // same candles, new rules
+  render();
+}
+function setTests() { S.byTime = S.tests[method]; S.test = [...S.byTime].sort((a, b) => a.score - b.score); }
 
 async function select(symbol) {
   S?.feed?.stop();
@@ -200,17 +242,17 @@ async function select(symbol) {
   for (const k in lines) lines[k].setData([]);
   // never leave the last instrument's numbers under the new name
   html('verdict', 'Loading test results'); $('verdict').dataset.v = '';
-  for (const id of ['inds', 'stats', 'log']) html(id, '');
+  zonesView.zones = [];
+  for (const id of ['inds', 'stats', 'log', 'byMethod', 'methods']) html(id, '');
   set('perfNote', ''); set('histNote', ''); $('needle').style.left = '50%';
   render();
   try {
-    const r = await fetch(`models/${symbol}.json`);
-    if (!r.ok) throw 0;
-    const m = await r.json();
+    const [m, others] = await Promise.all([`models/${symbol}.json`, `models/${symbol}.methods.json`].map(async u => { const r = await fetch(u); if (!r.ok) throw 0; return r.json(); }));
     if (S !== me) return;
     S.model = m; S.version = `${m.span.to}:${m.threshold.toFixed(6)}`;
-    S.test = m.trades.map(([t, side, score, gross, bars, why]) => ({ t, side, score, gross, bars, why }));
-    S.byTime = S.test; S.test = [...S.test].sort((a, b) => a.score - b.score);
+    S.tests = { ind: m.trades.map(([t, side, score, gross, bars]) => ({ t, side, score, gross, bars })) };
+    for (const k in others) S.tests[k] = others[k].map(([t, side, gross, bars]) => ({ t, side, score: 0, gross, bars }));
+    setTests();
   } catch { if (S === me) { S.error = 'Could not load the strategy. Refresh the page.'; redraw(); } return; }
   pickCost(store.get(`cost:${symbol}`, S.model.cost));
   const mine = fn => (...a) => { if (S === me) fn(...a); };
@@ -229,6 +271,7 @@ $('cost').innerHTML = COSTS.map(([v, n]) => `<option value="${v}">${n}</option>`
 $('cost').onchange = e => S.test && (e.target.value === 'custom' ? pickCost(cost, true) : pickCost(+e.target.value));
 $('custom').onchange = e => { const x = parseFloat(e.target.value); if (S.test && x >= 0 && x <= 5) pickCost(x * 100, true); };
 $('sound').onclick = e => { sound = !sound; audio ??= new AudioContext(); audio.resume(); e.target.textContent = sound ? 'Sound on' : 'Sound off'; e.target.setAttribute('aria-pressed', sound); if (sound) beep(1); };
+$('methods').onclick = e => { const k = e.target.closest('button')?.dataset.m; if (k && k !== method) useMethod(k); };
 $('tabs').innerHTML = INSTRUMENTS.map(([s, n]) => `<button data-s="${s}">${n}</button>`).join('');
 $('tabs').onclick = e => e.target.dataset.s && e.target.dataset.s !== S.symbol && select(e.target.dataset.s);
 const saved = store.get('symbol');

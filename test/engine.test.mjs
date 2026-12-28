@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
+import { Structure } from '../public/structure.js';
 import { Engine, Indicators, MIN, WARMUP, blocked, decide, metalsOpen, summarise } from '../public/engine.js';
 const dir = new URL('../public/models/', import.meta.url);
 const model = JSON.parse(readFileSync(new URL('BTCUSDT.json', dir)));
@@ -8,7 +9,7 @@ let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 214748364
 const t0 = Date.UTC(2026, 9, 7, 12);
 const make = n => { let c = 100; return Array.from({ length: n }, (_, i) => { const o = c; c += (rnd() - 0.5) * 0.2; return { t: t0 + i * MIN, o, c, h: Math.max(o, c) + rnd() * 0.05, l: Math.min(o, c) - rnd() * 0.05, v: 10 + rnd() * 10, b: 5 + rnd() * 5 }; }); };
 const loose = { ...model, threshold: 0.005 };
-const replay = (bars, m = loose) => { const e = new Engine(m); return bars.map(b => e.onBar(b).exit).filter(Boolean); };
+const replay = (bars, m = loose, k = 'ind') => { const e = new Engine(m, k); return bars.map(b => e.onBar(b).exit).filter(Boolean); };
 
 test('no look-ahead: changing later candles never changes earlier trades', () => {
   const a = make(1500), b = a.map((x, i) => (i > 1000 ? { ...x, c: x.c * 2, h: x.h * 2, o: x.o * 2, l: x.l * 2 } : x));
@@ -38,5 +39,23 @@ test('metals hours follow New York time in summer and winter', () => {
 });
 test('costs are subtracted and published test results match their trades', () => {
   assert.equal(summarise([{ gross: 5 }, { gross: 1 }], 2).mean, 1);
-  for (const f of readdirSync(dir)) { const m = JSON.parse(readFileSync(new URL(f, dir))), s = summarise(m.trades.map(x => ({ gross: x[3] })), m.cost); assert.ok(Math.abs(s.mean - m.test.mean) < 0.01, f); assert.ok(m.trades[0][0] >= m.span.test); }
+  for (const f of readdirSync(dir).filter(x => !x.includes('methods'))) { const m = JSON.parse(readFileSync(new URL(f, dir))), s = summarise(m.trades.map(x => ({ gross: x[3] })), m.cost); assert.ok(Math.abs(s.mean - m.test.mean) < 0.01, f); assert.ok(m.trades[0][0] >= m.span.test); }
+});
+
+test('CRT, SMC, ICT and combined signals have no look-ahead', () => {
+  const a = make(6000), b = a.map((x, i) => (i > 5000 ? { ...x, c: x.c * 2, h: x.h * 2, o: x.o * 2, l: x.l * 2 } : x)), cut = a[4995].t;
+  for (const k of ['crt', 'smc', 'ict', 'all']) { const f = l => l.filter(x => x.t < cut), A = f(replay(a, loose, k)); assert.ok(A.length > 3, `${k} ${A.length}`); assert.deepEqual(A, f(replay(b, loose, k)), k); }
+});
+const bar = (i, o, h, l, c) => ({ t: t0 + i * MIN, o, h, l, c, v: 1, b: 0.5 });
+test('CRT fires once when the last 15-minute low is swept and reclaimed', () => {
+  const s = new Structure(); let r;
+  for (let i = 0; i < 15; i++) s.push(bar(i, 100, 101, 99, 100), 0.5);
+  r = s.push(bar(15, 99.5, 99.6, 98.5, 98.8), 0.5); assert.equal(r.crt, null, 'still below the low');
+  r = s.push(bar(16, 98.8, 99.4, 98.7, 99.3), 0.5); assert.equal(r.crt.side, 1); assert.ok(Math.abs(r.crt.target - 0.7) < 1e-9); assert.ok(Math.abs(r.crt.stop - 0.85) < 1e-9);
+  assert.equal(s.push(bar(17, 99.3, 99.5, 98.9, 99.4), 0.5).crt, null);
+});
+test('SMC marks a fair value gap and drops it once price closes through', () => {
+  const s = new Structure(); s.push(bar(0, 100, 100.5, 99.5, 100), 1); s.push(bar(1, 100, 103, 100, 103), 1); s.push(bar(2, 103, 104, 102, 104), 1);
+  const z = s.zones.find(x => x.kind === 'Fair value gap'); assert.deepEqual([z.side, z.lo, z.hi], [1, 100.5, 102]);
+  s.push(bar(3, 104, 104, 99, 99.2), 1); assert.ok(!s.zones.includes(z));
 });

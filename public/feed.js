@@ -35,7 +35,10 @@ export class Feed {
     if (this.loading || this.dead) return;
     this.loading = true; this.ready = false;
     try {
-      const [raw] = await Promise.all([get(`/klines?symbol=${this.symbol}&interval=1m&limit=1500`), this.#clock()]);
+      // two overlapping pages, about 49 hours: ICT needs all of yesterday
+      const url = `/klines?symbol=${this.symbol}&interval=1m&limit=1500`;
+      const [late, early] = await Promise.all([get(url), get(`${url}&endTime=${Math.round(this.now()) - 1450 * MIN}`), this.#clock()]);
+      const raw = [...early.filter(k => k[0] < late[0][0]), ...late];
       if (this.dead) return;
       const bars = raw.map(k => ({ t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5], b: +k[9] }));
       const forming = bars.at(-1).t + MIN > this.now() ? bars.pop() : null;

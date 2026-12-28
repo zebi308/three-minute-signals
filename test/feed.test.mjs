@@ -13,6 +13,7 @@ test('connection states: live, delayed, silent, dropped, missed candle', async t
   globalThis.fetch = async u => {
     if (down) throw new Error('down');
     if (u.includes('/time')) return { ok: true, json: async () => ({ serverTime: server() }) };
+    if (u.includes('endTime')) return { ok: true, json: async () => [] };
     loads++; const cur = Math.floor(server() / MIN) * MIN;
     return { ok: true, json: async () => Array.from({ length: 5 }, (_, i) => [cur - (4 - i) * MIN, 1, 1, 1, 1, 1, 0, 0, 0, 1]) };
   };
