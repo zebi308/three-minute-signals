@@ -1,0 +1,6 @@
+research/data/
+node_modules/
+.vercel
+.DS_Store
+.env*
+env

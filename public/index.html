@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://fapi.binance.com wss://fstream.binance.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<meta name="description" content="Live 3-minute BUY, SELL and HOLD signals with an honest backtest.">
+<title>3-Minute Signals</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23151b23'/><path d='M6 21l7-7 5 5 8-10' stroke='%23e8b84a' stroke-width='3' fill='none'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>3-Minute Signals</h1>
+  <nav id="tabs" aria-label="Instrument"></nav>
+  <button id="sound" aria-pressed="false">Sound off</button>
+  <div id="conn" role="status" data-state="connecting"><i></i><span>Connecting</span></div>
+</header>
+<main>
+  <section id="hero" data-side="wait" aria-live="polite">
+    <div class="call"><span id="icon">…</span><div><strong id="word">WAIT</strong><p id="reason">Connecting to the exchange</p></div></div>
+    <div class="quote"><span id="pname"></span><b id="price">–</b><small id="spread"></small></div>
+    <div class="clock"><b id="timer">–</b><small id="timerLabel"></small></div>
+  </section>
+  <aside id="verdict"></aside>
+
+  <section class="card" id="plan"><h2 id="planTitle">Trade plan</h2><dl id="levels"></dl><p class="note" id="planNote"></p></section>
+  <section class="card" id="chartCard"><h2>1-minute chart <small><i class="k e9"></i>EMA 9 <i class="k e21"></i>EMA 21 <i class="k bb"></i>Bollinger</small></h2><div id="chart"></div></section>
+  <section class="card" id="why"><h2>What the indicators say</h2><p class="note">Updates as the current candle forms. A signal is only confirmed when the candle closes.</p>
+    <div class="gauge"><span>SELL</span><div id="bar"><i id="needle"></i><u id="tl"></u><u id="tr"></u></div><span>BUY</span></div><table id="inds"></table></section>
+  <section class="card" id="perf"><h2>Performance after costs</h2>
+    <label class="cost">Your cost per round trip <select id="cost"></select><span id="customWrap" hidden><input id="custom" type="number" min="0" max="5" step="0.001" aria-label="Custom cost percent"> %</span></label>
+    <table id="stats"></table><p class="note" id="perfNote"></p></section>
+  <section class="card wide" id="hist"><h2>Signal history</h2><p class="note" id="histNote"></p><div class="scroll"><table id="log"></table></div></section>
+</main>
+<footer><b>Risk warning.</b> This is a decision-support tool, not financial advice, and it never places trades. Very short-term trading is high risk and costs usually outweigh the moves. Never trade money you can't afford to lose. Prices: Binance USD-M perpetual futures, which can differ from your broker's. Chart by <a href="https://www.tradingview.com/" rel="noopener">TradingView</a>.</footer>
+<script src="vendor/lightweight-charts.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
