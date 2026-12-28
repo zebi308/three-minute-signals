@@ -36,6 +36,12 @@ export function check(cfg, { side, age, stopDist, price, cost, today, now }) {
   return { pass: rules.every(r => r.ok), rules, size: s };
 }
 
+/** Risk to reward for one trade, before and after round-trip costs (basis points). net is 0 or less when costs eat the whole reward. */
+export function ratio(entry, stop, target, cost) {
+  const risk = Math.abs(entry - stop), reward = Math.abs(target - entry), fee = (entry * cost) / 1e4;
+  return { risk, reward, fee, gross: reward / risk, net: (reward - fee) / (risk + fee) };
+}
+
 /** Alert rules ring once. type: above | below | move (percent from ref, either way). */
 export function rings(a, price) {
   if (a.rang) return false;

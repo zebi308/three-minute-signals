@@ -1,10 +1,11 @@
 import { Engine, FEATURES, HOLD_BARS, METHODS, MIN, decide, levels, nyTime, summarise } from './engine.js';
 import { Feed } from './feed.js';
-import { DEFAULTS, check, rings, size } from './risk.js';
+import { DEFAULTS, check, ratio, rings, size } from './risk.js';
 
 const $ = id => document.getElementById(id);
 const INSTRUMENTS = [['XAUUSDT', 'Gold', 2], ['XAGUSDT', 'Silver', 3], ['BTCUSDT', 'Bitcoin', 1], ['ETHUSDT', 'Ethereum', 2], ['SOLUSDT', 'Solana', 2], ['XRPUSDT', 'XRP', 4]];
 const COSTS = [[1.5, 'Gold broker: 0.015% ($0.30 spread + commission)'], [4.5, 'Exchange maker orders: 0.045%'], [10.5, 'Exchange taker orders: 0.105%']];
+const CLOSED = { stop: 'Stop-loss', target: 'Take profit', time: '3 min limit', 'data gap': 'Data gap' };
 const NAMES = { all: 'All together', ind: 'Indicators', crt: 'CRT', smc: 'SMC', ict: 'ICT' };
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } } };
 const pct = bp => `${bp >= 0 ? '+' : ''}${(bp / 100).toFixed(3)}%`;
@@ -16,7 +17,7 @@ if (!NAMES[method]) method = 'all';
 
 // ---------- chart ----------
 const LC = window.LightweightCharts;
-const chart = LC.createChart($('chart'), { autoSize: true, layout: { background: { color: 'transparent' }, textColor: '#95a1af' }, grid: { vertLines: { color: '#1d252e' }, horzLines: { color: '#1d252e' } }, timeScale: { timeVisible: true, borderColor: '#28313c', rightOffset: 6 }, rightPriceScale: { borderColor: '#28313c' } });
+const chart = LC.createChart($('chart'), { autoSize: true, layout: { background: { color: 'transparent' }, textColor: '#95a1af' }, grid: { vertLines: { color: '#1d252e' }, horzLines: { color: '#1d252e' } }, timeScale: { timeVisible: true, borderColor: '#28313c', rightOffset: 18 }, rightPriceScale: { borderColor: '#28313c' } });
 const candles = chart.addCandlestickSeries({ upColor: '#2ebd85', downColor: '#f6535d', borderVisible: false, wickUpColor: '#2ebd85', wickDownColor: '#f6535d' });
 const line = color => chart.addLineSeries({ color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
 const lines = { ema9: line('#e8b84a'), ema21: line('#5aa9f8'), bbUp: line('#56616e'), bbLow: line('#56616e') };
@@ -40,14 +41,18 @@ const ct = t => (t - new Date(t).getTimezoneOffset() * MIN) / 1000; // the chart
 const cbar = b => ({ time: ct(b.t), open: b.o, high: b.h, low: b.l, close: b.c });
 
 function drawLevels(v) {
-  const key = v ? [v.entry, v.stop, v.target].join() : '';
+  const key = v ? [v.entry, v.stop, v.target, S.forming?.t >= v.entryT].join() : '';
   if (key === lineKey) return;
   lineKey = key;
   priceLines.forEach(l => candles.removePriceLine(l));
-  priceLines = v ? [[v.entry, '#e8edf3', 'Entry'], [v.target, '#2ebd85', 'Exit'], [v.stop, '#f6535d', 'Stop']].map(([price, color, title]) => candles.createPriceLine({ price, color, title, lineWidth: 1, lineStyle: 2 })) : [];
+  priceLines = v ? [[v.entry, '#e8edf3', v.side > 0 ? 'BUY here' : 'SELL here'], [v.target, '#2ebd85', 'Take profit'], [v.stop, '#f6535d', 'Stop-loss']].map(([price, color, title]) => candles.createPriceLine({ price, color, title, lineWidth: 1, lineStyle: 2 })) : [];
+  if (S.engine) markers();
 }
 function markers() {
-  candles.setMarkers(S.history.filter(h => h.t >= S.firstT).sort((a, b) => a.t - b.t).map(h => ({ time: ct(h.t), position: h.side > 0 ? 'belowBar' : 'aboveBar', color: h.side > 0 ? '#2ebd85' : '#f6535d', shape: h.side > 0 ? 'arrowUp' : 'arrowDown' })));
+  const a = active(), now = a && { t: a.entryT, side: a.side, text: `${a.side > 0 ? 'BUY' : 'SELL'} ${fmt(a.entry)}` };
+  // the newest candle may not be drawn yet, so the live marker waits for it
+  const live = now && S.forming && S.forming.t >= now.t ? [now] : [];
+  candles.setMarkers([...S.history.filter(h => h.t >= S.firstT && h.t !== now?.t), ...live].sort((a, b) => a.t - b.t).map(h => ({ time: ct(h.t), position: h.side > 0 ? 'belowBar' : 'aboveBar', color: h.side > 0 ? '#2ebd85' : '#f6535d', shape: h.side > 0 ? 'arrowUp' : 'arrowDown', text: h.text })));
 }
 
 // ---------- the current trade, derived from the same engine the backtest used ----------
@@ -59,7 +64,7 @@ function active() {
   const v = { side: p.side, score: Math.abs(p.score), why: p.why, entryT, endT: entryT + HOLD_BARS * MIN, entry: lv.entry, stop: lv.stop, target: lv.target, done: null };
   if (f && f.t >= entryT) {
     if (v.side > 0 ? f.l <= v.stop : f.h >= v.stop) v.done = 'Stop-loss hit';
-    else if (v.side > 0 ? f.h >= v.target : f.l <= v.target) v.done = 'Exit price hit';
+    else if (v.side > 0 ? f.h >= v.target : f.l <= v.target) v.done = 'Take profit hit';
   }
   return v;
 }
@@ -117,6 +122,7 @@ function render() {
   $('hero').dataset.side = side; set('word', word); set('icon', icon); set('reason', reason); set('timer', timer); set('timerLabel', label);
   document.title = `${side === 'buy' ? '🟢 BUY' : side === 'sell' ? '🔴 SELL' : side === 'hold' ? '🟡 HOLD' : '⚪ No signal'} ${S.name}`;
   drawLevels(v);
+  renderTicket(v, live);
   $('gold').hidden = S.symbol !== 'XAUUSDT';
   if (!S.model || !S.engine) { renderGold(null, false); return blankPlan(live); }
   renderGold(v, live);
@@ -126,8 +132,9 @@ function render() {
     set('planTitle', `Trade plan: ${word}`);
     html('levels', rows([
       ['Entry price', fmt(v.entry), 'Open of the candle after the signal'],
-      ['Exit price', fmt(v.target), d(v.target, v.entry)],
+      ['Take profit', fmt(v.target), d(v.target, v.entry)],
       ['Stop-loss', fmt(v.stop), d(v.stop, v.entry)],
+      ['Risk to reward', ratioText(ratio(v.entry, v.stop, v.target, cost).gross), `${netText(ratio(v.entry, v.stop, v.target, cost))} after costs`],
       ['Expected movement', `${pct(m.gross)} before costs`, `<span class="${cls(m.mean)}">${pct(m.mean)} after costs</span>`],
       ['Confidence', m.n ? `${m.winPct.toFixed(0)}%` : 'Unknown', `won after costs, ${m.n.toLocaleString()} similar past signals`],
       ['Estimated duration', `${m.mins.toFixed(1)} min`, `closes at ${HOLD_BARS} min at the latest`]]));
@@ -137,6 +144,23 @@ function render() {
   }
   renderIndicators(live);
   renderMethods(live);
+}
+
+const ratioText = x => `1 : ${x.toFixed(1)}`;
+const netText = r => (r.net > 0 ? ratioText(r.net) : 'No reward left');
+/** The whole trade on one line: where to get in, where it is wrong, where to take profit. */
+function renderTicket(v, live) {
+  if (!live || !S.book) return html('ticket', '');
+  if (!v) {
+    const h = S.history[0];
+    if (!h) return html('ticket', '');
+    const net = h.gross - cost, r = ratio(h.entry, h.stop, h.target, cost);
+    return html('ticket', `<p>Last signal: <b class="${cls(h.side)}">${h.side > 0 ? 'BUY' : 'SELL'}</b> at ${fmt(h.entry)}, closed at ${fmt(h.exit)} (${CLOSED[h.why].toLowerCase()}), risk to reward ${ratioText(r.gross)}. Result after costs: <span class="${cls(net)}">${pct(net)}</span></p>`);
+  }
+  // to close a SELL you buy at the ask; to close a BUY you sell at the bid
+  const r = ratio(v.entry, v.stop, v.target, cost), move = v.side * ((v.side > 0 ? S.book.bid : S.book.ask) - v.entry);
+  const item = (label, value, sub, c = '') => `<li><span>${label}</span><b class="${c}">${value}</b><span>${sub}</span></li>`;
+  html('ticket', `<ul>${item(v.side > 0 ? 'BUY at' : 'SELL at', fmt(v.entry), 'Entry price', cls(v.side))}${item('Stop-loss', fmt(v.stop), `Risk ${fmt(r.risk)}`, 'sell')}${item('Take profit', fmt(v.target), `Reward ${fmt(r.reward)}`, 'buy')}${item('Risk to reward', ratioText(r.gross), `After costs: ${netText(r)}`)}${item('Right now', `${move >= 0 ? '+' : '−'}${fmt(Math.abs(move))}`, `${move >= 0 ? 'Up' : 'Down'} ${Math.abs(move / r.risk).toFixed(1)}× the risk, before costs`, cls(move))}</ul>`);
 }
 
 // ---------- gold risk desk ----------
@@ -192,7 +216,7 @@ addEventListener('pointerdown', () => { audio ??= new AudioContext(); audio.resu
 
 function blankPlan(live) {
   set('planTitle', 'Trade plan');
-  html('levels', rows([['Entry price', '–'], ['Exit price', '–'], ['Stop-loss', '–'], ['Expected movement', '–'], ['Confidence', '–'], ['Estimated duration', '–']]));
+  html('levels', rows([['Entry price', '–'], ['Take profit', '–'], ['Stop-loss', '–'], ['Risk to reward', '–'], ['Expected movement', '–'], ['Confidence', '–'], ['Estimated duration', '–']]));
   set('planNote', live ? 'Levels appear here when a BUY or SELL signal fires.' : 'Paused while there is no live data.');
 }
 
@@ -234,10 +258,10 @@ function renderPerformance() {
   html('byMethod', '<tr><th>Method</th><th>Signals</th><th>Won</th><th>Average</th></tr>' + Object.keys(NAMES).map(k => { const s = summarise(S.tests[k], cost); return `<tr><td>${NAMES[k]}</td><td>${s.n.toLocaleString()}</td><td>${s.winPct.toFixed(0)}%</td><td class="${cls(s.mean)}">${pct(s.mean)}</td></tr>`; }).join(''));
   const seen = S.history.filter(x => x.live).length;
   set('histNote', `${seen} seen live on this device. The rest were rebuilt by running the same rules on exchange candles, covering about the last two days. History is kept in this browser.`);
-  html('log', '<tr><th>Time</th><th>Signal</th><th>Entry</th><th>Exit</th><th>Closed by</th><th>After costs</th><th>Result</th><th>Source</th></tr>' + (S.history.slice(0, 200).map(x => {
+  html('log', '<tr><th>Time</th><th>Signal</th><th>Entry</th><th>Stop-loss</th><th>Take profit</th><th>Risk to reward</th><th>Closed at</th><th>Closed by</th><th>After costs</th><th>Result</th><th>Source</th></tr>' + (S.history.slice(0, 200).map(x => {
     const net = x.gross - cost;
-    return `<tr><td>${new Date(x.t).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td class="${cls(x.side)}">${x.side > 0 ? '▲ BUY' : '▼ SELL'}</td><td>${fmt(x.entry)}</td><td>${fmt(x.exit)}</td><td>${{ stop: 'Stop-loss', target: 'Exit price', time: '3 min limit', 'data gap': 'Data gap' }[x.why]}</td><td class="${cls(net)}">${pct(net)}</td><td class="${cls(net)}">${net > 0 ? 'Profit' : 'Loss'}</td><td class="dim">${x.live ? 'Live' : 'Rebuilt'}</td></tr>`;
-  }).join('') || '<tr><td colspan="8" class="dim">No signals yet</td></tr>'));
+    return `<tr><td>${new Date(x.t).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td class="${cls(x.side)}">${x.side > 0 ? '▲ BUY' : '▼ SELL'}</td><td>${fmt(x.entry)}</td><td>${fmt(x.stop)}</td><td>${fmt(x.target)}</td><td>${ratioText(ratio(x.entry, x.stop, x.target, 0).gross)}</td><td>${fmt(x.exit)}</td><td>${CLOSED[x.why]}</td><td class="${cls(net)}">${pct(net)}</td><td class="${cls(net)}">${net > 0 ? 'Profit' : 'Loss'}</td><td class="dim">${x.live ? 'Live' : 'Rebuilt'}</td></tr>`;
+  }).join('') || '<tr><td colspan="11" class="dim">No signals yet</td></tr>'));
 }
 
 // ---------- engine wiring ----------
@@ -260,7 +284,7 @@ function onHistory(bars, forming) {
   addTrades(closed);
   candles.setData([...bars, ...(forming ? [forming] : [])].map(cbar));
   for (const k in lines) lines[k].setData(S.series[k]);
-  if (!S.drawn) { S.drawn = true; chart.timeScale().setVisibleLogicalRange({ from: bars.length - 90, to: bars.length + 6 }); }
+  if (!S.drawn) { S.drawn = true; chart.timeScale().setVisibleLogicalRange({ from: bars.length - 90, to: bars.length + 18 }); }
   S.preview = forming && S.engine.ind.peek(forming);
   markers(); drawZones(); renderPerformance(); redraw();
 }
