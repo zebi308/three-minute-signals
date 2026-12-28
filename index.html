@@ -21,13 +21,15 @@
   <section id="best" aria-label="Best strategies right now"></section>
   <section id="hero" data-side="wait" aria-live="polite">
     <div class="call"><span id="icon">…</span><div><strong id="word">WAIT</strong><p id="reason">Connecting to the exchange</p></div></div>
-    <div class="quote"><span>Gold contract (XAUUSDT, Binance)</span><b id="price">–</b><small id="spread"></small><small id="spot"></small></div>
+    <div class="quote"><span id="priceName">Gold</span><b id="price">–</b><small id="spread"></small><small id="spot"></small><button id="toMt5">Match my MT5 price</button></div>
     <div class="clock"><b id="timer">–</b><small id="timerLabel"></small></div>
     <div id="ticket"></div>
   </section>
+  <form class="card" id="match" hidden><label for="mt5">Price MT5 shows for gold right now (Bid)</label><input id="mt5" type="number" step="any" min="1" inputmode="decimal" required><button>Match</button><span id="matchNote" class="dim">Type the price and press Match straight away, while it is still showing.</span></form>
   <aside id="verdict"></aside>
   <section id="methods" aria-label="Choose a strategy"></section>
   <div id="filters">
+    <label>Prices shown as <select id="view"></select></label>
     <label>Trading session <select id="session"></select></label>
     <label>Your trading cost <select id="cost"></select></label>
     <label>Your account ($) <input id="budget" type="number" min="1" step="any"></label>
@@ -52,7 +54,7 @@
     <div class="seg" id="which" role="group" aria-label="Which signals"><button data-v="one">This strategy</button><button data-v="all">All six</button></div>
     <p class="note" id="histNote"></p><div class="scroll"><table id="log"></table></div></section>
 </main>
-<footer><b>Risk warning.</b> This is a decision-support tool, not financial advice, and it never places trades or connects to an account. Leveraged gold trading is high risk. Never trade money you can't afford to lose. Live candles come from Binance's gold contract (XAUUSDT), not spot XAUUSD. Backtests use spot XAUUSD from HistData. The spot price shown is from gold-api.com. Chart by <a href="https://www.tradingview.com/" rel="noopener">TradingView</a>.</footer>
+<footer><b>Risk warning.</b> This is a decision-support tool, not financial advice, and it never places trades or connects to an account. Leveraged gold trading is high risk. Never trade money you can't afford to lose. Signals are worked out on Binance's gold contract (XAUUSDT). Spot and MT5 prices are that contract shifted by the current gap, so older candles can be a few dollars off your broker's. MT5 fills BUY orders at the Ask, slightly above the Bid shown. Backtests use spot XAUUSD from HistData. The spot price is from gold-api.com. Chart by <a href="https://www.tradingview.com/" rel="noopener">TradingView</a>.</footer>
 <script src="vendor/lightweight-charts.js"></script>
 <script type="module" src="gold.js"></script>
 </body>
