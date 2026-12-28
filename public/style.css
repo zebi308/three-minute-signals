@@ -69,3 +69,4 @@ header .seg button{padding:7px 18px}
 #ticket p b{font-size:inherit}#best button span.buy{color:var(--buy)}#best button span.sell{color:var(--sell)}
 #extra>div{overflow-x:auto;min-width:0}
 #match{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}#match input{width:130px}#matchNote{font-size:13.5px}#toMt5{align-self:flex-end;margin-top:8px;min-height:32px;padding:4px 10px;font-size:13px}@media(max-width:760px){#toMt5{align-self:flex-start}#match label{flex-basis:100%}}
+#ticket p.was{border-top:1px solid var(--line);padding-top:14px}#ticket .was+ul{border-top:0;padding-top:10px}#ticket ul.past b{opacity:.72}#ticket ul+p{border-top:0}

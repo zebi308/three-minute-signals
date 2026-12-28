@@ -1,17 +1,17 @@
 import { Feed } from './feed.js';
-import { PriceMap, VIEWS, shiftText } from './price.js';
+import { shiftText } from './price.js';
+import { priceShift } from './shift.js';
 import { H1, H4, M5, Market, RR, STRATEGIES, TFS, isOpen } from './market.js';
 import { COSTS, LEAD, RISK, SESSIONS, Trader, inSession, leaders, netR, rank, slot, stats } from './trader.js';
 
 const $ = id => document.getElementById(id), SYMBOL = 'XAUUSDT';
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(`g5:${k}`)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(`g5:${k}`, JSON.stringify(v)); } catch { /* private mode */ } } };
 const pick = (k, ok, d) => { const v = store.get(k, d); return ok(v) ? v : d; };
-const U = { tf: pick('tf', v => TFS[v], 'M15'), k: pick('k', v => STRATEGIES[v], 'hybrid'), session: pick('session', v => SESSIONS[v], 'all'), cost: pick('cost', v => COSTS.some(c => c[0] === v), RISK.cost), budget: pick('budget', v => v > 0, 10000), heat: store.get('heat', true) !== false, view: pick('view', v => VIEWS[v], 'spot'), period: 'test', which: 'one' };
+const U = { tf: pick('tf', v => TFS[v], 'M15'), k: pick('k', v => STRATEGIES[v], 'hybrid'), session: pick('session', v => SESSIONS[v], 'all'), cost: pick('cost', v => COSTS.some(c => c[0] === v), RISK.cost), budget: pick('budget', v => v > 0, 10000), heat: store.get('heat', true) !== false, period: 'test', which: 'one' };
 const IDS = Object.keys(TFS).flatMap(tf => Object.keys(STRATEGIES).map(k => `${tf}:${k}`));
 const id = () => `${U.tf}:${U.k}`, nameOf = x => { const [tf, k] = x.split(':'); return `${STRATEGIES[k]} on ${tf}`; };
 const fmt = x => x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-let off = 0, known = false; // added to every contract price on screen
-const P = p => fmt(p + off), map = new PriceMap(store.get('map', {}));
+const P = p => fmt(p + shift.off); // every contract price on screen goes through this
 const signed = (x, d = 2, unit = '') => `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(d)}${unit}`;
 const cls = x => (x > 0 ? 'buy' : x < 0 ? 'sell' : 'dim');
 const when = t => new Date(t).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -25,6 +25,7 @@ const rows = list => list.map(([k, v, sub]) => `<div><dt>${k}</dt><dd>${v}${sub 
 const S = { status: { state: 'connecting', text: 'Connecting' }, book: null, spot: null, m: null, bars: [], forming: null, B: null, error: '' };
 const seen = new Set(store.get('seen', []));
 let sound = false, audio = null;
+const shift = priceShift({ gold: () => true, now: () => S.feed.now(), live: () => S.status.state === 'live', book: () => S.book, changed() { lineKey = ''; if (S.m) drawChart(); renderAll(); } });
 
 // ---------- charts ----------
 const LC = window.LightweightCharts, OFF = t => (t - new Date(t).getTimezoneOffset() * 60_000) / 1000; // the chart draws UTC, so shift to local time
@@ -33,7 +34,7 @@ const chart = LC.createChart($('chart'), { ...base, timeScale: { timeVisible: tr
 const candles = chart.addCandlestickSeries({ upColor: '#2ebd85', downColor: '#f6535d', borderVisible: false, wickUpColor: '#2ebd85', wickDownColor: '#f6535d' });
 let priceLines = [], lineKey = '';
 const overlay = { zones: [], pools: [], attached(p) { this.p = p; }, updateAllViews() {}, paneViews() { return [{ zOrder: () => 'bottom', renderer: () => ({ draw: g => g.useBitmapCoordinateSpace(({ context: c, bitmapSize: z, horizontalPixelRatio: hr, verticalPixelRatio: vr }) => {
-  const X = t => (chart.timeScale().timeToCoordinate(OFF(t)) ?? 0) * hr, Y = p => { const y = candles.priceToCoordinate(p + off); return y === null ? null : y * vr; };
+  const X = t => (chart.timeScale().timeToCoordinate(OFF(t)) ?? 0) * hr, Y = p => { const y = candles.priceToCoordinate(p + shift.off); return y === null ? null : y * vr; };
   for (const q of this.zones) { const y1 = Y(q.hi), y2 = Y(q.lo); if (y1 === null || y2 === null) continue; const x = X(q.t); c.fillStyle = q.side > 0 ? '#2ebd8530' : '#f6535d30'; c.fillRect(x, y1, z.width - x, Math.max(1, y2 - y1)); }
   if (!U.heat) return;
   let last = -Infinity; c.font = `${11 * vr}px system-ui`; c.textAlign = 'right';
@@ -54,7 +55,7 @@ function grouped() {
   for (const b of S.bars.slice(U.tf === 'M5' ? -900 : -2700)) { if (!isOpen(b.t)) continue; const t = slotOf(b.t), x = out.at(-1); if (x?.t === t) { x.h = Math.max(x.h, b.h); x.l = Math.min(x.l, b.l); x.c = b.c; } else out.push({ t, o: b.o, h: b.h, l: b.l, c: b.c }); }
   return out;
 }
-const cbar = b => ({ time: OFF(b.t), open: b.o + off, high: b.h + off, low: b.l + off, close: b.c + off });
+const cbar = b => ({ time: OFF(b.t), open: b.o + shift.off, high: b.h + shift.off, low: b.l + shift.off, close: b.c + shift.off });
 function lastCandle() {
   const f = S.forming; if (!f || !isOpen(f.t)) return null;
   const t = slotOf(f.t), part = S.bars.slice(-3).filter(b => b.t >= t && b.t < f.t), all = [...part, f];
@@ -78,9 +79,9 @@ function markers() {
   candles.setMarkers(list.sort((x, y) => x.t - y.t).map(h => ({ time: OFF(slotOf(h.t)), position: h.side > 0 ? 'belowBar' : 'aboveBar', color: h.side > 0 ? '#2ebd85' : '#f6535d', shape: h.side > 0 ? 'arrowUp' : 'arrowDown', text: h.text })));
 }
 function drawLevels(v) {
-  const key = v ? [off, v.entry, v.stop, v.target, v.side].join() : ''; if (key === lineKey) return;
+  const key = v ? [shift.off, v.entry, v.stop, v.target, v.side].join() : ''; if (key === lineKey) return;
   lineKey = key; priceLines.forEach(l => candles.removePriceLine(l));
-  priceLines = v ? [[v.entry, '#e8edf3', v.side > 0 ? 'BUY here' : 'SELL here'], [v.target, '#2ebd85', 'Take profit'], [v.stop, '#f6535d', 'Stop-loss']].map(([price, color, title]) => candles.createPriceLine({ price: price + off, color, title, lineWidth: 1, lineStyle: 2 })) : [];
+  priceLines = v ? [[v.entry, '#e8edf3', v.side > 0 ? 'BUY here' : 'SELL here'], [v.target, '#2ebd85', 'Take profit'], [v.stop, '#f6535d', 'Stop-loss']].map(([price, color, title]) => candles.createPriceLine({ price: price + shift.off, color, title, lineWidth: 1, lineStyle: 2 })) : [];
   if (S.m) markers();
 }
 
@@ -135,11 +136,11 @@ function render() {
   $('conn').dataset.state = st.state;
   html('conn', `<i></i><span>${st.text}${st.state === 'live' ? ` <small>${Math.max(0, Math.round(st.lag))} ms</small>` : ''}</span>`);
   $('hero').classList.toggle('stale', !!S.book && st.state !== 'live');
-  const px = S.book && (S.book.bid + S.book.ask) / 2, own = U.view === 'contract' || !known;
-  set('priceName', own ? 'Binance contract (XAUUSDT)' : U.view === 'mt5' ? 'Gold, matched to your MT5' : 'Spot gold (XAUUSD)');
+  const px = S.book && (S.book.bid + S.book.ask) / 2, own = shift.own();
+  set('priceName', own ? 'Binance contract (XAUUSDT)' : shift.view === 'mt5' ? 'Gold, matched to your MT5' : 'Spot gold (XAUUSD)');
   set('price', px ? P(px) : '–');
-  set('spread', !S.book ? '' : st.state !== 'live' ? `Not live. Last seen ${hm(S.book.t)}` : own ? `Bid ${fmt(S.book.bid)}  Ask ${fmt(S.book.ask)}` : `Binance ${fmt(px)}, shifted ${signed(off)}`);
-  set('spot', U.view === 'mt5' && !known ? 'Enter your MT5 price below to match' : U.view === 'spot' && !known ? 'Waiting for the spot price' : U.view === 'mt5' ? `Matched ${when(map.at)}` : '');
+  set('spread', !S.book ? '' : st.state !== 'live' ? `Not live. Last seen ${hm(S.book.t)}` : own ? `Bid ${fmt(S.book.bid)}  Ask ${fmt(S.book.ask)}` : `Binance ${fmt(px)}, shifted ${signed(shift.off)}`);
+  set('spot', shift.view === 'mt5' && !shift.known ? 'Enter your MT5 price below to match' : shift.view === 'spot' && !shift.known ? 'Waiting for the spot price' : shift.view === 'mt5' ? `Matched ${when(shift.map.at)}` : '');
   let side = 'wait', word = 'NO SIGNAL', icon = '…', reason = S.error || (st.state === 'connecting' ? 'Loading market data' : 'Signals are paused until live data returns'), timer = '–', label = '', v = null;
   if (live) {
     v = active();
@@ -190,7 +191,7 @@ function renderSlow() {
   const list = fired ? [...fired.checks, { name: 'Risk limits passed', ok: true }] : [...w.checks, { name: 'Risk limits passed', ok: !block, text: block }];
   if (fired) set('checksTitle', `${fired.side > 0 ? 'BUY' : 'SELL'} checklist: ${STRATEGIES[U.k]}`);
   set('checksNote', fired ? `As it was when the open signal fired, ${hm(fired.entryT ?? fired.t)}.` : `Read at the ${U.tf} close, ${hm(w.t + TFS[U.tf])}. A signal needs every line ticked.`);
-  html('checkList', list.map(c => `<li class="${c.ok ? 'ok' : 'no'}"><b class="${c.ok ? 'buy' : 'dim'}" aria-label="${c.ok ? 'met' : 'not met'}">${c.ok ? '✓' : '✗'}</b><span>${c.name}</span>${c.text ? `<small>${shiftText(c.text, off, fmt)}</small>` : ''}</li>`).join(''));
+  html('checkList', list.map(c => `<li class="${c.ok ? 'ok' : 'no'}"><b class="${c.ok ? 'buy' : 'dim'}" aria-label="${c.ok ? 'met' : 'not met'}">${c.ok ? '✓' : '✗'}</b><span>${c.name}</span>${c.text ? `<small>${shiftText(c.text, shift.off, fmt)}</small>` : ''}</li>`).join(''));
   const dir = x => (x > 0 ? '<span class="buy">Bullish</span>' : x < 0 ? '<span class="sell">Bearish</span>' : 'Mixed'), T = S.m.t, tf = TFS[U.tf], q = S.m.setup[tf].s, sw = [q[1] && { ...q[1], side: 1 }, q[-1] && { ...q[-1], side: -1 }].filter(Boolean).sort((a, b) => b.t - a.t)[0], gaps = T[tf].zones.filter(z => z.kind === 'Fair value gap');
   const g = s => gaps.filter(z => z.side === s).length, t = S.feed.now(), inS = ['london', 'ny'].filter(s => inSession(t, s)).map(s => SESSIONS[s]);
   html('context', rows([['H4 trend', dir(T[H4].bias), 'Main direction'], ['H1 structure', dir(T[H1].trend), T[H1].event ? `Last ${T[H1].event.type} at ${P(T[H1].event.price)}` : ''], [`${U.tf} structure`, dir(T[tf].trend)], ['Liquidity sweep', sw ? sw.name[0].toUpperCase() + sw.name.slice(1) : 'None recent', sw ? `At ${hm(sw.t)}, points ${sw.side > 0 ? 'up' : 'down'}` : ''],
@@ -272,31 +273,8 @@ const heatLabel = () => { $('heat').textContent = U.heat ? 'Heatmap on' : 'Heatm
 $('heat').onclick = () => { choose({ heat: !U.heat }); heatLabel(); }; heatLabel();
 $('sound').onclick = e => { sound = !sound; audio ??= new AudioContext(); audio.resume(); e.target.textContent = sound ? 'Sound on' : 'Sound off'; e.target.setAttribute('aria-pressed', sound); if (sound) beep(1); try { if (sound && Notification.permission === 'default') Notification.requestPermission(); } catch { /* not available on this device */ } };
 
-/** Re-draws only when the shift has really moved, so the chart doesn't twitch. */
-function applyShift(force) {
-  const x = map.shift(U.view), now = x !== null, to = x ?? 0;
-  if (!force && now === known && Math.abs(to - off) < 0.3) return;
-  off = to; known = now; lineKey = ''; if (S.m) drawChart(); renderAll();
-}
-async function spot() {
-  try {
-    const r = await fetch('https://api.gold-api.com/price/XAU', { signal: AbortSignal.timeout(8000) }), d = await r.json(), at = Date.parse(d.updatedAt), now = S.feed.now();
-    if (d.price > 0 && now - at < 120_000 && isOpen(now)) { map.spot(d.price, at); store.set('map', map.saved); applyShift(); } // a closed market's last price says nothing about the gap
-  } catch { /* the last known gap stays in use */ }
-}
-function showView() { $('match').hidden = U.view !== 'mt5'; $('view').value = U.view; $('toMt5').hidden = U.view === 'mt5'; }
-function setView(v) { U.view = v; store.set('view', v); showView(); applyShift(true); }
-$('view').innerHTML = Object.entries(VIEWS).map(([v, n]) => `<option value="${v}">${n}</option>`).join(''); $('view').onchange = e => setView(e.target.value);
-$('toMt5').onclick = () => { setView('mt5'); $('mt5').focus(); };
-$('match').onsubmit = e => {
-  e.preventDefault(); const now = S.feed.now();
-  const bad = S.status.state !== 'live' ? 'Wait for live prices first' : !isOpen(now) ? 'Gold is closed. Match when it opens' : map.match(+$('mt5').value, S.book?.bid, now);
-  $('matchNote').className = bad ? 'sell' : 'buy'; set('matchNote', bad || 'Matched. If it drifts from MT5, enter the price again.');
-  if (!bad) { store.set('map', map.saved); $('mt5').value = ''; applyShift(true); }
-};
-showView();
-S.feed = new Feed(SYMBOL, { history: onHistory, closed: onClosed, forming: b => { S.forming = b; const f = S.m && lastCandle(); if (f) candles.update(cbar(f)); redraw(); }, book: b => { S.book = b; map.tick((b.bid + b.ask) / 2, b.t); redraw(); }, status: s => { S.status = s; redraw(); } }, { interval: '5m', step: M5, days: 104 });
-applyShift(true); setTimeout(spot, 2500); setInterval(spot, 15_000);
+S.feed = new Feed(SYMBOL, { history: onHistory, closed: onClosed, forming: b => { S.forming = b; const f = S.m && lastCandle(); if (f) candles.update(cbar(f)); redraw(); }, book: b => { S.book = b; shift.tick(b); redraw(); }, status: s => { S.status = s; redraw(); } }, { interval: '5m', step: M5, days: 104 });
+shift.apply(true);
 renderSlow();
 fetch('models/gold.json').then(r => (r.ok ? r.json() : Promise.reject())).then(B => { S.B = B; renderAll(); }).catch(() => { html('btBest', 'Could not load the backtest results. Refresh the page.'); });
-window.addEventListener('online', spot);
+

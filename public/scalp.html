@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://fapi.binance.com wss://fstream.binance.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://fapi.binance.com wss://fstream.binance.com https://api.gold-api.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
 <meta name="description" content="Live 3-minute BUY, SELL and HOLD signals with an honest backtest.">
 <title>3-Minute Signals</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23151b23'/><path d='M6 21l7-7 5 5 8-10' stroke='%23e8b84a' stroke-width='3' fill='none'/></svg>">
@@ -20,11 +20,13 @@
 <main>
   <section id="hero" data-side="wait" aria-live="polite">
     <div class="call"><span id="icon">…</span><div><strong id="word">WAIT</strong><p id="reason">Connecting to the exchange</p></div></div>
-    <div class="quote"><span id="pname"></span><b id="price">–</b><small id="spread"></small></div>
+    <div class="quote"><span id="pname"></span><b id="price">–</b><small id="spread"></small><small id="spot"></small><button id="toMt5">Match my MT5 price</button></div>
     <div class="clock"><b id="timer">–</b><small id="timerLabel"></small></div>
     <div id="ticket"></div>
   </section>
+  <form class="card" id="match" hidden><label for="mt5">Price MT5 shows for gold right now (Bid)</label><input id="mt5" type="number" step="any" min="1" inputmode="decimal" required><button>Match</button><span id="matchNote" class="dim">Type the price and press Match straight away, while it is still showing.</span></form>
   <aside id="verdict"></aside>
+  <div id="filters"><label>Prices shown as <select id="view"></select></label></div>
   <section id="methods" aria-label="Choose which method gives the signals"></section>
 
   <section class="card" id="gold" hidden>
@@ -51,7 +53,7 @@
     <table id="stats"></table><p class="note" id="perfNote"></p><h3>Backtest by method</h3><table id="byMethod"></table></section>
   <section class="card wide" id="hist"><h2>Signal history</h2><p class="note" id="histNote"></p><div class="scroll"><table id="log"></table></div></section>
 </main>
-<footer><b>Risk warning.</b> This is a decision-support tool, not financial advice, and it never places trades. Very short-term trading is high risk and costs usually outweigh the moves. Never trade money you can't afford to lose. Prices: Binance USD-M perpetual futures, which can differ from your broker's. Gold risk rules adapted from <a href="https://github.com/Jakeschincariol/trader-skill" rel="noopener">trader-skill</a> (MIT). Chart by <a href="https://www.tradingview.com/" rel="noopener">TradingView</a>.</footer>
+<footer><b>Risk warning.</b> This is a decision-support tool, not financial advice, and it never places trades. Very short-term trading is high risk and costs usually outweigh the moves. Never trade money you can't afford to lose. Signals use Binance USD-M perpetual futures. Gold can be shown as spot or matched to MT5 by shifting those prices by the current gap (spot from gold-api.com), so older candles can be a few dollars off your broker's. Gold risk rules adapted from <a href="https://github.com/Jakeschincariol/trader-skill" rel="noopener">trader-skill</a> (MIT). Chart by <a href="https://www.tradingview.com/" rel="noopener">TradingView</a>.</footer>
 <script src="vendor/lightweight-charts.js"></script>
 <script type="module" src="app.js"></script>
 </body>

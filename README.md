@@ -5,7 +5,7 @@ Live BUY / SELL / HOLD signals for gold on M5 and M15 from six strategies, in th
 **Test result: over 8 years of real XAUUSD prices, no strategy made a reliable profit after costs.** Treat it as a practice and research tool.
 
 - `public/` is the whole site: static files, no server and no API key.
-- `public/index.html` is the gold M5/M15 page. `public/scalp.html` is the earlier 3-minute page, with all six instruments, price alerts and its own backtest.
+- `public/index.html` is the gold M5/M15 page. `public/scalp.html` is the earlier 3-minute page, with all six instruments, price alerts and its own backtest. Both pages share the price display (`shift.js`), so an MT5 match made on one applies to the other.
 - `npm test` checks both.
 
 ## Prices: spot and contract
