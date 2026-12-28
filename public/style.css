@@ -44,3 +44,27 @@ table{width:100%;border-collapse:collapse}td,th{padding:7px 5px;text-align:right
 footer{padding:8px 20px 28px;color:var(--dim);font-size:13px;max-width:1640px;margin:auto}a{color:inherit}
 @media(max-width:1180px){#gold{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}#methods{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}main{grid-template-columns:320px minmax(0,1fr)}#hist{grid-column:1/-1}}
 @media(max-width:760px){#ticket ul{grid-template-columns:1fr 1fr!important;gap:12px}#ticket li:first-child{grid-column:1/-1}#ticket b{font-size:21px}#gold{grid-template-columns:minmax(0,1fr)!important}#methods{grid-template-columns:minmax(0,1fr)!important}header{padding:10px 12px;gap:8px 10px}h1{flex:1}nav{order:9;flex-basis:100%}#conn{min-width:0}main{grid-template-columns:minmax(0,1fr);padding:10px 12px;gap:10px}#hero{grid-template-columns:1fr 1fr;gap:16px;padding:16px}.call{grid-column:1/-1}.quote{text-align:left}.quote b,.clock b{font-size:25px}#hist{grid-column:auto}#chart{flex:none;min-height:0;height:300px}}
+/* gold M5 / M15 page */
+a.page{color:var(--dim);text-decoration:none;padding:7px 10px;border-radius:7px;white-space:nowrap}a.page:hover{color:var(--text)}
+.g5 #sound{margin-left:auto}.g5 main{grid-template-columns:330px minmax(0,1fr) 320px}
+#best,#filters,.full,.half{grid-column:1/-1}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}.seg button{border:0;border-radius:0;color:var(--dim);background:none}.seg button[aria-pressed=true]{background:var(--line);color:var(--text);font-weight:600}
+header .seg button{padding:7px 18px}
+#best{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:14px 18px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.25fr);gap:12px 26px;align-items:start}
+#best>p{margin:0;color:var(--dim)}#best h2{margin:0;grid-column:1/-1;justify-content:space-between}
+#best button{text-align:left;white-space:normal;padding:10px 14px;display:flex;flex-direction:column;gap:2px}#best button b{font-size:18px}#best button span{color:var(--dim);font-size:13.5px}
+.g5 #methods{grid-template-columns:repeat(6,minmax(0,1fr))}
+#filters{display:flex;gap:18px;flex-wrap:wrap}#filters label{color:var(--dim);font-size:13.5px;display:flex;gap:8px;align-items:center}#filters input{width:120px}
+.stack{display:flex;flex-direction:column;gap:14px;min-width:0}
+#checkList{list-style:none;margin:0;padding:0}#checkList li{display:grid;grid-template-columns:22px 1fr;gap:4px 8px;padding:8px 0;border-bottom:1px solid var(--line)}#checkList small{grid-column:2}#checkList li.no>span{color:var(--dim)}
+#heat{margin-left:auto;min-height:30px;padding:3px 10px;font-size:13px;font-weight:400}.z.liq{background:#e8b84a88}
+.g5 dd{font-size:14px}.half{grid-column:span 1}#liq{grid-column:2/-1}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;background:#e8b84a;border-radius:4px}
+#score .big{font-size:32px;font-weight:700}#score table{margin-top:10px;font-size:13.5px}
+#pools td:nth-child(3){width:34%}#pools .now td{color:var(--hold);font-weight:600}.scroll.tall{max-height:none}
+#btBest{margin:0 0 12px;font-size:16px}#btTable tr.grp td{color:var(--dim);padding-top:16px}#btTable tr.sel td{background:color-mix(in srgb,var(--text) 7%,transparent)}#btTable tr[data-id]{cursor:pointer}
+#curve{height:260px}details{margin-top:16px}summary{cursor:pointer;padding:8px 0}#extra{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px}#extra p{color:var(--dim)}
+@media(max-width:1180px){.g5 main{grid-template-columns:310px minmax(0,1fr)}.g5 #methods{grid-template-columns:repeat(3,minmax(0,1fr))}.stack{grid-column:1/-1;flex-direction:row}.stack>*{flex:1}}
+@media(max-width:760px){.g5 main{grid-template-columns:minmax(0,1fr)}.g5 .half,.g5 #liq,.stack{grid-column:auto}.stack{flex-direction:column}#best{grid-template-columns:minmax(0,1fr)}.g5 #methods{grid-template-columns:1fr 1fr!important}.g5 h1{flex:none}.g5 #conn{margin-left:auto}.g5 #sound{margin-left:0}#filters label{flex:1 1 100%;justify-content:space-between}#filters select{max-width:62%}#extra{grid-template-columns:minmax(0,1fr)}}
+#ticket p b{font-size:inherit}#best button span.buy{color:var(--buy)}#best button span.sell{color:var(--sell)}
+#extra>div{overflow-x:auto;min-width:0}

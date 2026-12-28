@@ -10,9 +10,10 @@ async function get(path) {
 }
 
 export class Feed {
-  /** on: { history(closedBars, formingBar), closed(bar), forming(bar), book({bid,ask}), status({state,lag,text}) } */
-  constructor(symbol, on) {
-    Object.assign(this, { symbol, on, dead: false, offset: 0, lag: null, lastT: 0, ready: false, loading: false, queue: [], socks: {}, seen: { market: 0, public: 0 }, tries: { market: 0, public: 0 } });
+  /** opts: candle interval and how many days to load. The default is 1-minute candles over about 49 hours.
+   *  on: { history(closedBars, formingBar), closed(bar), forming(bar), book({bid,ask}), status({state,lag,text}) } */
+  constructor(symbol, on, { interval = '1m', step = MIN, days = 2 } = {}) {
+    Object.assign(this, { symbol, on, interval, step, pages: Math.max(2, Math.ceil(days * 864e5 / (1450 * step))), fails: 0, dead: false, offset: 0, lag: null, lastT: 0, ready: false, loading: false, queue: [], socks: {}, seen: { market: 0, public: 0 }, tries: { market: 0, public: 0 } });
     this.#start();
   }
   now() { return Date.now() + this.offset; } // exchange time: the computer's own clock may be wrong
@@ -22,7 +23,7 @@ export class Feed {
     this.tick = setInterval(() => this.#check(), 500);
     this.sync = setInterval(() => this.#clock().catch(() => {}), 120_000);
     const s = this.symbol.toLowerCase();
-    this.#open('market', `${WS}/market/stream?streams=${s}@kline_1m/${s}@markPrice@1s`);
+    this.#open('market', `${WS}/market/stream?streams=${s}@kline_${this.interval}/${s}@markPrice@1s`);
     this.#open('public', `${WS}/public/stream?streams=${s}@bookTicker`);
     this.#load();
   }
@@ -35,19 +36,22 @@ export class Feed {
     if (this.loading || this.dead) return;
     this.loading = true; this.ready = false;
     try {
-      // two overlapping pages, about 49 hours: ICT needs all of yesterday
-      const url = `/klines?symbol=${this.symbol}&interval=1m&limit=1500`;
-      const [late, early] = await Promise.all([get(url), get(`${url}&endTime=${Math.round(this.now()) - 1450 * MIN}`), this.#clock()]);
-      const raw = [...early.filter(k => k[0] < late[0][0]), ...late];
+      // overlapping pages, newest first; after a dropout only the missing part is fetched again
+      const url = `/klines?symbol=${this.symbol}&interval=${this.interval}&limit=1500`, now = Math.round(this.now());
+      const need = this.kept ? Math.min(this.pages, Math.ceil((now - this.kept.at(-1).t) / (1450 * this.step)) + 1) : this.pages;
+      const got = await Promise.all([this.#clock(), ...Array.from({ length: need }, (_, i) => get(i ? `${url}&endTime=${now - i * 1450 * this.step}` : url))]);
       if (this.dead) return;
-      const bars = raw.map(k => ({ t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5], b: +k[9] }));
-      const forming = bars.at(-1).t + MIN > this.now() ? bars.pop() : null;
-      this.lastT = bars.at(-1).t; this.ready = true;
+      const all = new Map((this.kept ?? []).map(b => [b.t, b]));
+      for (const page of got.slice(1).reverse()) for (const k of page) all.set(k[0], { t: k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5], b: +k[9] });
+      const bars = [...all.values()].sort((a, b) => a.t - b.t);
+      const forming = bars.at(-1).t + this.step > this.now() ? bars.pop() : null;
+      this.lastT = bars.at(-1).t; this.ready = true; this.fails = 0;
+      if (this.step > MIN) this.kept = bars.slice();
       this.on.history(bars, forming);
       const q = this.queue; this.queue = [];
       q.forEach(k => this.#kline(k));
     } catch (e) {
-      if (!this.dead) this.retry = setTimeout(() => this.#load(), 3000);
+      if (!this.dead) this.retry = setTimeout(() => this.#load(), Math.min(60_000, 3000 * 2 ** this.fails++));
     } finally { this.loading = false; }
   }
   #open(name, url) {
@@ -74,7 +78,7 @@ export class Feed {
     if (!this.ready) { this.queue.push(k); if (this.queue.length > 500) this.queue.shift(); return; }
     const b = { t: k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c, v: +k.v, b: +k.V };
     if (b.t <= this.lastT) return;
-    if (b.t > this.lastT + MIN) { this.queue = [k]; this.#load(); return; } // missed a candle: rebuild from the exchange
+    if (b.t > this.lastT + this.step) { this.queue = [k]; this.#load(); return; } // missed a candle: rebuild from the exchange
     if (k.x) { this.lastT = b.t; this.on.closed(b); } else this.on.forming(b);
   }
   #check() {
