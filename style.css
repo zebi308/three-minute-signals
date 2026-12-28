@@ -1,0 +1,32 @@
+:root{--bg:#0d1117;--card:#151b23;--line:#28313c;--text:#e8edf3;--dim:#95a1af;--buy:#2ebd85;--sell:#f6535d;--hold:#e8b84a;--side:var(--dim);color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+header{display:flex;align-items:center;gap:14px;padding:12px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+h1{font-size:16px;margin:0}h2{font-size:14px;margin:0 0 12px;display:flex;gap:12px;flex-wrap:wrap;align-items:baseline}h2 small{color:var(--dim);font-weight:400}
+nav{display:flex;gap:4px;flex:1;overflow-x:auto}
+button,select,input{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:7px 12px;min-height:38px}
+button{cursor:pointer;white-space:nowrap}button:hover{border-color:var(--dim)}:focus-visible{outline:2px solid var(--hold);outline-offset:2px}
+nav button{background:none;border-color:transparent;color:var(--dim)}nav button[aria-pressed=true]{background:var(--card);color:var(--text);border-color:var(--line);font-weight:600}
+#conn{display:flex;align-items:center;gap:8px;min-width:128px;font-weight:600}#conn i{width:10px;height:10px;border-radius:50%;background:currentColor}
+#conn[data-state=live]{color:var(--buy)}#conn[data-state=delayed],#conn[data-state=connecting]{color:var(--hold)}#conn[data-state=offline]{color:var(--sell)}
+main{display:grid;grid-template-columns:330px minmax(0,1fr) 350px;gap:14px;padding:14px 20px;max-width:1640px;margin:auto}
+#hero,#verdict{grid-column:1/-1}#hist{grid-column:2/-1}
+#hero{display:grid;grid-template-columns:1fr auto auto;gap:44px;align-items:center;padding:20px 26px;border-radius:12px;background:color-mix(in srgb,var(--side) 15%,var(--card));border:1px solid color-mix(in srgb,var(--side) 55%,var(--line))}
+[data-side=buy]{--side:var(--buy)}[data-side=sell]{--side:var(--sell)}[data-side=hold]{--side:var(--hold)}
+.call{display:flex;align-items:center;gap:20px;min-width:0}#icon{font-size:40px;color:var(--side);line-height:1;width:44px;text-align:center}
+#word{font-size:clamp(38px,5vw,62px);line-height:1;color:var(--side);letter-spacing:-.01em}#reason{margin:6px 0 0}
+.quote,.clock{text-align:right;display:flex;flex-direction:column}.quote b,.clock b{font-size:32px;line-height:1.15}.quote span,small{color:var(--dim)}
+#hero.stale .quote b{color:var(--dim);text-decoration:line-through}
+#verdict{padding:11px 16px;border-radius:9px;border:1px solid var(--line);background:var(--card)}#verdict[data-v=bad]{border-color:var(--sell)}#verdict[data-v=good]{border-color:var(--buy)}#verdict[data-v=unsure]{border-color:var(--hold)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0}
+dl{margin:0}dl div{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}dt{color:var(--dim)}dd{margin:0;text-align:right;font-weight:600}dd small{display:block;font-weight:400}
+.note{color:var(--dim);font-size:13px;margin:10px 0 0}h2+.note{margin:-4px 0 12px}
+#chartCard{display:flex;flex-direction:column}#chart{flex:1;min-height:440px}.k{display:inline-block;width:12px;height:3px;vertical-align:middle;margin-right:3px}.e9{background:#e8b84a}.e21{background:#5aa9f8}.bb{background:#56616e}
+.gauge{display:flex;gap:10px;align-items:center;font-size:12px;color:var(--dim);margin:14px 0}#bar{position:relative;flex:1;height:10px;border-radius:5px;background:linear-gradient(90deg,var(--sell),var(--line) 50%,var(--buy))}
+#needle{position:absolute;top:-5px;width:4px;height:20px;margin-left:-2px;background:var(--text);border-radius:2px;left:50%}#bar u{position:absolute;top:0;width:1px;height:10px;background:var(--text);opacity:.6}
+table{width:100%;border-collapse:collapse}td,th{padding:7px 5px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--dim);font-weight:400;font-size:13px}td:first-child,th:first-child{text-align:left;padding-left:0}td:last-child,th:last-child{padding-right:0}#inds,#stats{font-size:13.5px}
+.buy{color:var(--buy)}.sell{color:var(--sell)}.dim{color:var(--dim)}.scroll{overflow:auto;max-height:420px}.scroll th{position:sticky;top:0;background:var(--card)}
+.cost{display:block;color:var(--dim);font-size:13px;margin-bottom:10px}.cost select{display:block;width:100%;margin-top:5px}#custom{width:110px;margin-top:6px}
+footer{padding:8px 20px 28px;color:var(--dim);font-size:13px;max-width:1640px;margin:auto}a{color:inherit}
+@media(max-width:1180px){main{grid-template-columns:320px minmax(0,1fr)}#hist{grid-column:1/-1}}
+@media(max-width:760px){header{padding:10px 12px;gap:8px 10px}h1{flex:1}nav{order:9;flex-basis:100%}#conn{min-width:0}main{grid-template-columns:minmax(0,1fr);padding:10px 12px;gap:10px}#hero{grid-template-columns:1fr 1fr;gap:16px;padding:16px}.call{grid-column:1/-1}.quote{text-align:left}.quote b,.clock b{font-size:25px}#hist{grid-column:auto}#chart{flex:none;min-height:0;height:300px}}
