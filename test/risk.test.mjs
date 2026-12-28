@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULTS, check, newsWindow, rings, size } from '../public/risk.js';
+import { DEFAULTS, check, newsWindow, ratio, rings, size } from '../public/risk.js';
 const quiet = Date.parse('2026-12-28T16:00Z'), base = { side: 1, age: 5, stopDist: 3, price: 3600, cost: 1.5, today: 1, now: quiet };
 const failed = r => r.rules.filter(x => !x.ok).map(x => x.name);
 test('size never loses more than the risk limit, or spends over a cap', () => {
@@ -29,4 +29,10 @@ test('news windows follow New York through daylight saving, not weekends', () =>
 test('alerts ring once at the level', () => {
   assert.ok(rings({ type: 'above', value: 10 }, 10)); assert.ok(!rings({ type: 'above', value: 10 }, 9.9)); assert.ok(rings({ type: 'below', value: 10 }, 9));
   assert.ok(rings({ type: 'move', value: 1, ref: 100 }, 99)); assert.ok(!rings({ type: 'move', value: 1, ref: 100 }, 100.5)); assert.ok(!rings({ type: 'above', value: 10, rang: 1 }, 12));
+});
+test('risk to reward works for both sides and counts costs', () => {
+  const sell = ratio(3600, 3603, 3594, 0), buy = ratio(3600, 3597, 3606, 0);
+  assert.equal(sell.gross, 2); assert.equal(buy.gross, 2); assert.equal(sell.net, 2);
+  assert.ok(Math.abs(ratio(3600, 3603, 3594, 1.5).net - 5.46 / 3.54) < 1e-9);
+  assert.ok(ratio(48000, 48040, 47960, 10.5).net < 0, 'costs larger than the reward');
 });
