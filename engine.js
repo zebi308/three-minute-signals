@@ -1,5 +1,6 @@
 // Shared by the live dashboard and the backtest, so what was tested is what runs.
 // A bar is {t, o, h, l, c, v, b}: open time (ms), OHLC, volume, taker-buy volume.
+import { Structure } from './structure.js';
 export const MIN = 60_000;
 export const HOLD_BARS = 3;
 export const WARMUP = 120;
@@ -8,17 +9,21 @@ export const FEATURES = ['EMA trend', 'EMA 50 distance', 'RSI', 'MACD', 'Bolling
 
 const clip = (x, m = 3) => (Number.isFinite(x) ? Math.max(-m, Math.min(m, x)) : 0);
 
-const nyFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', hourCycle: 'h23' });
+const nyFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: 'numeric', day: 'numeric', month: 'numeric', hourCycle: 'h23' });
 const hourCache = new Map();
-/** Spot gold and silver close Friday 17:00 to Sunday 18:00 New York, and 17:00-18:00 daily. */
-export function metalsOpen(t) {
+/** New York hour, weekday and calendar day, cached by hour. */
+export function nyTime(t) {
   const hr = Math.floor(t / 3_600_000);
   if (!hourCache.has(hr)) {
     const p = Object.fromEntries(nyFmt.formatToParts(hr * 3_600_000).map(x => [x.type, x.value]));
-    const h = +p.hour, d = p.weekday;
-    hourCache.set(hr, !(d === 'Sat' || (d === 'Fri' && h >= 17) || (d === 'Sun' && h < 18) || h === 17));
+    hourCache.set(hr, { h: +p.hour, wd: p.weekday, day: `${p.month}/${p.day}` });
   }
   return hourCache.get(hr);
+}
+/** Spot gold and silver close Friday 17:00 to Sunday 18:00 New York, and 17:00-18:00 daily. */
+export function metalsOpen(t) {
+  const { h, wd } = nyTime(t);
+  return !(wd === 'Sat' || (wd === 'Fri' && h >= 17) || (wd === 'Sun' && h < 18) || h === 17);
 }
 
 /** Incremental indicators. push(bar) commits a closed bar; peek(bar) previews a forming one. */
@@ -82,9 +87,9 @@ export function score(x, model) {
 }
 
 /** Why the engine must stay on HOLD, or null if a signal is allowed. */
-export function blocked(ind, model) {
+export function blocked(ind, model, hold = HOLD_BARS) {
   if (!ind.ready) return 'Warming up: needs 2 hours of unbroken candles';
-  if (model.metals && !(metalsOpen(ind.t + MIN) && metalsOpen(ind.t + (HOLD_BARS + 1) * MIN)))
+  if (model.metals && !(metalsOpen(ind.t + MIN) && metalsOpen(ind.t + (hold + 1) * MIN)))
     return 'The underlying metals market is closed or about to close';
   if (ind.volRatio > 3) return 'Volatility is over 3 times normal';
   if (ind.volRatio < 0.3) return 'The market is too quiet to read';
@@ -97,14 +102,20 @@ export function decide(ind, model) {
   return { side, score: s.value, parts: s.parts, blocked: why };
 }
 
-/** One position at a time. A signal on a closed bar enters at the next bar's open. */
+export const METHODS = ['ind', 'crt', 'smc', 'ict'];
+const AGREE_BARS = 5;
+
+/** One position at a time. A signal on a closed bar enters at the next bar's open.
+ *  strategy: 'ind', 'crt', 'smc', 'ict', or 'all' (two or more methods agree within 5 candles, none against). */
 export class Engine {
-  constructor(model) { this.m = model; this.ind = new Indicators(); this.pos = null; this.pending = null; this.last = null; }
+  constructor(model, strategy = 'ind', hold = HOLD_BARS) {
+    Object.assign(this, { m: model, strategy, hold, ind: new Indicators(), st: new Structure(), votes: {}, pos: null, pending: null, last: null });
+  }
   onBar(b) {
     const out = { exit: null, signal: null };
     if (this.pending) {
       const q = this.pending; this.pending = null;
-      if (b.t === q.t + MIN) this.pos = { ...q, entryT: b.t, ...levels(q.side, b.o, q.atr, this.m), bars: 0 };
+      if (b.t === q.t + MIN) this.pos = { ...q, entryT: b.t, ...levels(q, b.o), bars: 0 };
     }
     if (this.pos) {
       const p = this.pos; p.bars++;
@@ -113,23 +124,36 @@ export class Engine {
       if (broken) { px = b.o; why = 'data gap'; }
       else if ((p.side > 0 ? b.l <= p.stop : b.h >= p.stop)) { px = p.side > 0 ? Math.min(p.stop, b.o) : Math.max(p.stop, b.o); why = 'stop'; } // stop first if both touched
       else if ((p.side > 0 ? b.h >= p.target : b.l <= p.target)) { px = p.target; why = 'target'; }
-      else if (p.bars >= HOLD_BARS) { px = b.c; why = 'time'; }
+      else if (p.bars >= this.hold) { px = b.c; why = 'time'; }
       if (px !== null) {
         out.exit = { t: p.entryT, side: p.side, score: p.score, entry: p.entry, stop: p.stop, target: p.target, exit: px, why,
-          bars: p.bars, gross: (p.side * (px - p.entry)) / p.entry * 1e4 }; // basis points
+          bars: p.bars, setup: p.why, gross: (p.side * (px - p.entry)) / p.entry * 1e4 }; // basis points
         this.pos = null;
       }
     }
-    const ind = this.ind.push(b);
-    const d = decide(ind, this.m);
-    this.last = { ind, d };
-    if (d.side && !this.pos) { this.pending = { side: d.side, score: d.score, atr: ind.atr, t: b.t }; out.signal = this.pending; }
+    const ind = this.ind.push(b), d = decide(ind, this.m), found = this.st.push(b, ind.atr);
+    const why = blocked(ind, this.m, this.hold);
+    found.ind = d.side ? { side: d.side, stop: ind.atr * this.m.stopAtr, target: ind.atr * this.m.targetAtr, why: 'Indicators line up' } : null;
+    for (const k of METHODS) if (found[k]) this.votes[k] = { ...found[k], t: b.t };
+    const s = why ? null : this.strategy === 'all' ? this.#agree(b.t) : found[this.strategy];
+    this.last = { ind, d, found, blocked: why };
+    if (s && !this.pos) {
+      this.pending = { side: s.side, stopDist: s.stop, targetDist: s.target, why: s.why, score: this.strategy === 'ind' ? d.score : 0, t: b.t };
+      out.signal = this.pending;
+    }
     return out;
+  }
+  /** Each method's vote, if it gave one within the last 5 candles. */
+  recent(t) { return Object.fromEntries(METHODS.map(k => [k, this.votes[k] && t - this.votes[k].t < AGREE_BARS * MIN ? this.votes[k] : null])); }
+  #agree(t) {
+    const v = Object.entries(this.recent(t)).filter(([, x]) => x), fresh = v.filter(([, x]) => x.t === t);
+    if (v.length < 2 || !fresh.length || v.some(([, x]) => x.side !== v[0][1].side)) return null;
+    const s = (fresh.find(([k]) => k !== 'ind') ?? fresh[0])[1];
+    return { ...s, why: `${v.map(([k]) => (k === 'ind' ? 'Indicators' : k.toUpperCase())).join(' and ')} agree` };
   }
 }
 
-export const levels = (side, entry, atr, m) =>
-  ({ entry, stop: entry - side * atr * m.stopAtr, target: entry + side * atr * m.targetAtr });
+export const levels = (q, entry) => ({ entry, stop: entry - q.side * q.stopDist, target: entry + q.side * q.targetDist });
 
 /** Summary after round-trip costs in basis points (1 bp = 0.01%). */
 export function summarise(trades, cost) {

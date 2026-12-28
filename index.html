@@ -23,14 +23,15 @@
     <div class="clock"><b id="timer">–</b><small id="timerLabel"></small></div>
   </section>
   <aside id="verdict"></aside>
+  <section id="methods" aria-label="Choose which method gives the signals"></section>
 
   <section class="card" id="plan"><h2 id="planTitle">Trade plan</h2><dl id="levels"></dl><p class="note" id="planNote"></p></section>
-  <section class="card" id="chartCard"><h2>1-minute chart <small><i class="k e9"></i>EMA 9 <i class="k e21"></i>EMA 21 <i class="k bb"></i>Bollinger</small></h2><div id="chart"></div></section>
-  <section class="card" id="why"><h2>What the indicators say</h2><p class="note">Updates as the current candle forms. A signal is only confirmed when the candle closes.</p>
+  <section class="card" id="chartCard"><h2>1-minute chart <small><i class="k e9"></i>EMA 9 <i class="k e21"></i>EMA 21 <i class="k bb"></i>Bollinger <i class="z up"></i>Buy zone <i class="z dn"></i>Sell zone</small></h2><div id="chart"></div></section>
+  <section class="card" id="why"><h2>Indicator detail</h2><p class="note">Updates as the current candle forms. A signal is only confirmed when the candle closes.</p>
     <div class="gauge"><span>SELL</span><div id="bar"><i id="needle"></i><u id="tl"></u><u id="tr"></u></div><span>BUY</span></div><table id="inds"></table></section>
   <section class="card" id="perf"><h2>Performance after costs</h2>
     <label class="cost">Your cost per round trip <select id="cost"></select><span id="customWrap" hidden><input id="custom" type="number" min="0" max="5" step="0.001" aria-label="Custom cost percent"> %</span></label>
-    <table id="stats"></table><p class="note" id="perfNote"></p></section>
+    <table id="stats"></table><p class="note" id="perfNote"></p><h3>Backtest by method</h3><table id="byMethod"></table></section>
   <section class="card wide" id="hist"><h2>Signal history</h2><p class="note" id="histNote"></p><div class="scroll"><table id="log"></table></div></section>
 </main>
 <footer><b>Risk warning.</b> This is a decision-support tool, not financial advice, and it never places trades. Very short-term trading is high risk and costs usually outweigh the moves. Never trade money you can't afford to lose. Prices: Binance USD-M perpetual futures, which can differ from your broker's. Chart by <a href="https://www.tradingview.com/" rel="noopener">TradingView</a>.</footer>
