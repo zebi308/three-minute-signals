@@ -25,6 +25,21 @@
   <aside id="verdict"></aside>
   <section id="methods" aria-label="Choose which method gives the signals"></section>
 
+  <section class="card" id="gold" hidden>
+    <div><h2>Gold risk check</h2><p id="gVerdict"></p><table id="gRules"></table><p class="note" id="gNote"></p></div>
+    <form id="gSet"><h2>Your limits</h2>
+      <label>Budget ($)<input name="budget" type="number" min="1" step="any"></label>
+      <label>Risk per trade (%)<input name="riskPct" type="number" min="0.01" max="100" step="any"></label>
+      <label>Largest order ($)<input name="maxOrder" type="number" min="1" step="any"></label>
+      <label>Largest position (% of budget)<input name="maxPositionPct" type="number" min="1" max="100" step="any"></label>
+      <label>Cash to keep back (%)<input name="bufferPct" type="number" min="0" max="99" step="any"></label>
+      <label>Most signals a day<input name="maxPerDay" type="number" min="1" step="1"></label>
+      <label>Allow short selling (SELL signals)<input name="allowShort" type="checkbox"></label>
+      <label>Allow leverage<input name="allowMargin" type="checkbox"></label></form>
+    <div><h2>Gold price alerts</h2>
+      <form id="aForm"><select name="type" aria-label="Alert type"><option value="above">Rises to</option><option value="below">Falls to (stop)</option><option value="move">Moves by % from last close</option></select><input name="value" type="number" min="0.01" step="any" required aria-label="Price or percent"><button>Add alert</button></form>
+      <ul id="aList"></ul><p class="note">Each alert rings once, and only while this page is open on Gold with live data. An alert never places a trade.</p></div>
+  </section>
   <section class="card" id="plan"><h2 id="planTitle">Trade plan</h2><dl id="levels"></dl><p class="note" id="planNote"></p></section>
   <section class="card" id="chartCard"><h2>1-minute chart <small><i class="k e9"></i>EMA 9 <i class="k e21"></i>EMA 21 <i class="k bb"></i>Bollinger <i class="z up"></i>Buy zone <i class="z dn"></i>Sell zone</small></h2><div id="chart"></div></section>
   <section class="card" id="why"><h2>Indicator detail</h2><p class="note">Updates as the current candle forms. A signal is only confirmed when the candle closes.</p>
@@ -34,7 +49,7 @@
     <table id="stats"></table><p class="note" id="perfNote"></p><h3>Backtest by method</h3><table id="byMethod"></table></section>
   <section class="card wide" id="hist"><h2>Signal history</h2><p class="note" id="histNote"></p><div class="scroll"><table id="log"></table></div></section>
 </main>
-<footer><b>Risk warning.</b> This is a decision-support tool, not financial advice, and it never places trades. Very short-term trading is high risk and costs usually outweigh the moves. Never trade money you can't afford to lose. Prices: Binance USD-M perpetual futures, which can differ from your broker's. Chart by <a href="https://www.tradingview.com/" rel="noopener">TradingView</a>.</footer>
+<footer><b>Risk warning.</b> This is a decision-support tool, not financial advice, and it never places trades. Very short-term trading is high risk and costs usually outweigh the moves. Never trade money you can't afford to lose. Prices: Binance USD-M perpetual futures, which can differ from your broker's. Gold risk rules adapted from <a href="https://github.com/Jakeschincariol/trader-skill" rel="noopener">trader-skill</a> (MIT). Chart by <a href="https://www.tradingview.com/" rel="noopener">TradingView</a>.</footer>
 <script src="vendor/lightweight-charts.js"></script>
 <script type="module" src="app.js"></script>
 </body>

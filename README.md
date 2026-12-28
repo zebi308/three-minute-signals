@@ -19,6 +19,11 @@ Pick one, or "All together" (at least two agree within 5 candles and none disagr
 
 Traders define CRT, SMC and ICT differently. These are one fixed set of rules, in `public/structure.js`, chosen before testing and not tuned. A 60-minute hold was also tested and lost money too.
 
+## Gold risk desk
+Shown for gold only. Sizing, PASS/BLOCK checks and price alerts are adapted from the budget, risk, alerts and news skills in [trader-skill](https://github.com/Jakeschincariol/trader-skill) (MIT, Jake Schincariol). Its other skills cover stocks only (fund filings, Congress trades, company accounts, tax lots) and don't apply to gold.
+
+The rules are in `public/risk.js`. They limit losses; they don't predict prices. The news windows are the usual US release times, not a live calendar, and skipping them made no clear difference over a year of gold (`node research/news_window.mjs`).
+
 ## How an indicator signal is made
 Eleven indicator readings (EMA, RSI, MACD, Bollinger, momentum, price action, order flow, volume) are weighted by a regression fitted to past 3-minute moves. A signal fires when a 1-minute candle closes and the combined score passes a threshold. It enters at the next open and leaves at the exit price, the stop, or after 3 minutes. If a candle touches both stop and exit, it counts as a stop.
 
