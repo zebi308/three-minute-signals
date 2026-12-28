@@ -10,7 +10,7 @@ Live BUY / SELL / HOLD signals for gold on M5 and M15 from six strategies, in th
 
 ## Prices: spot and contract
 - **Backtest:** spot XAUUSD (HistData.com, bid prices), January 2019 to 13 November 2026.
-- **Live signals:** Binance's gold contract, XAUUSDT. It tracks gold but is not spot, and usually sits a few dollars away. The page shows the spot price (gold-api.com) and converts the levels.
+- **Live signals:** Binance's gold contract, XAUUSDT. It tracks gold but is not spot, and usually sits a few dollars away. The page can show prices as spot XAUUSD (the default), matched to your MT5 broker, or as the raw contract. `price.js` does this by adding the current gap; signals and results don't change.
 - The same rules were also run on the contract itself (December 2025 to December 2026).
 
 ## Files for the M5/M15 page

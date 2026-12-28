@@ -1,14 +1,17 @@
 import { Feed } from './feed.js';
+import { PriceMap, VIEWS, shiftText } from './price.js';
 import { H1, H4, M5, Market, RR, STRATEGIES, TFS, isOpen } from './market.js';
 import { COSTS, LEAD, RISK, SESSIONS, Trader, inSession, leaders, netR, rank, slot, stats } from './trader.js';
 
 const $ = id => document.getElementById(id), SYMBOL = 'XAUUSDT';
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(`g5:${k}`)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(`g5:${k}`, JSON.stringify(v)); } catch { /* private mode */ } } };
 const pick = (k, ok, d) => { const v = store.get(k, d); return ok(v) ? v : d; };
-const U = { tf: pick('tf', v => TFS[v], 'M15'), k: pick('k', v => STRATEGIES[v], 'hybrid'), session: pick('session', v => SESSIONS[v], 'all'), cost: pick('cost', v => COSTS.some(c => c[0] === v), RISK.cost), budget: pick('budget', v => v > 0, 10000), heat: store.get('heat', true) !== false, period: 'test', which: 'one' };
+const U = { tf: pick('tf', v => TFS[v], 'M15'), k: pick('k', v => STRATEGIES[v], 'hybrid'), session: pick('session', v => SESSIONS[v], 'all'), cost: pick('cost', v => COSTS.some(c => c[0] === v), RISK.cost), budget: pick('budget', v => v > 0, 10000), heat: store.get('heat', true) !== false, view: pick('view', v => VIEWS[v], 'spot'), period: 'test', which: 'one' };
 const IDS = Object.keys(TFS).flatMap(tf => Object.keys(STRATEGIES).map(k => `${tf}:${k}`));
 const id = () => `${U.tf}:${U.k}`, nameOf = x => { const [tf, k] = x.split(':'); return `${STRATEGIES[k]} on ${tf}`; };
 const fmt = x => x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+let off = 0, known = false; // added to every contract price on screen
+const P = p => fmt(p + off), map = new PriceMap(store.get('map', {}));
 const signed = (x, d = 2, unit = '') => `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(d)}${unit}`;
 const cls = x => (x > 0 ? 'buy' : x < 0 ? 'sell' : 'dim');
 const when = t => new Date(t).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -30,7 +33,7 @@ const chart = LC.createChart($('chart'), { ...base, timeScale: { timeVisible: tr
 const candles = chart.addCandlestickSeries({ upColor: '#2ebd85', downColor: '#f6535d', borderVisible: false, wickUpColor: '#2ebd85', wickDownColor: '#f6535d' });
 let priceLines = [], lineKey = '';
 const overlay = { zones: [], pools: [], attached(p) { this.p = p; }, updateAllViews() {}, paneViews() { return [{ zOrder: () => 'bottom', renderer: () => ({ draw: g => g.useBitmapCoordinateSpace(({ context: c, bitmapSize: z, horizontalPixelRatio: hr, verticalPixelRatio: vr }) => {
-  const X = t => (chart.timeScale().timeToCoordinate(OFF(t)) ?? 0) * hr, Y = p => { const y = candles.priceToCoordinate(p); return y === null ? null : y * vr; };
+  const X = t => (chart.timeScale().timeToCoordinate(OFF(t)) ?? 0) * hr, Y = p => { const y = candles.priceToCoordinate(p + off); return y === null ? null : y * vr; };
   for (const q of this.zones) { const y1 = Y(q.hi), y2 = Y(q.lo); if (y1 === null || y2 === null) continue; const x = X(q.t); c.fillStyle = q.side > 0 ? '#2ebd8530' : '#f6535d30'; c.fillRect(x, y1, z.width - x, Math.max(1, y2 - y1)); }
   if (!U.heat) return;
   let last = -Infinity; c.font = `${11 * vr}px system-ui`; c.textAlign = 'right';
@@ -51,7 +54,7 @@ function grouped() {
   for (const b of S.bars.slice(U.tf === 'M5' ? -900 : -2700)) { if (!isOpen(b.t)) continue; const t = slotOf(b.t), x = out.at(-1); if (x?.t === t) { x.h = Math.max(x.h, b.h); x.l = Math.min(x.l, b.l); x.c = b.c; } else out.push({ t, o: b.o, h: b.h, l: b.l, c: b.c }); }
   return out;
 }
-const cbar = b => ({ time: OFF(b.t), open: b.o, high: b.h, low: b.l, close: b.c });
+const cbar = b => ({ time: OFF(b.t), open: b.o + off, high: b.h + off, low: b.l + off, close: b.c + off });
 function lastCandle() {
   const f = S.forming; if (!f || !isOpen(f.t)) return null;
   const t = slotOf(f.t), part = S.bars.slice(-3).filter(b => b.t >= t && b.t < f.t), all = [...part, f];
@@ -71,13 +74,13 @@ function drawOverlay() {
 }
 function markers() {
   const a = active(), f = lastCandle(), list = trades().filter(x => x.t >= S.firstT).map(x => ({ t: x.t, side: x.side }));
-  if (a && (f?.t ?? 0) >= slotOf(a.entryT)) list.push({ t: a.entryT, side: a.side, text: `${a.side > 0 ? 'BUY' : 'SELL'} ${fmt(a.entry)}` });
+  if (a && (f?.t ?? 0) >= slotOf(a.entryT)) list.push({ t: a.entryT, side: a.side, text: `${a.side > 0 ? 'BUY' : 'SELL'} ${P(a.entry)}` });
   candles.setMarkers(list.sort((x, y) => x.t - y.t).map(h => ({ time: OFF(slotOf(h.t)), position: h.side > 0 ? 'belowBar' : 'aboveBar', color: h.side > 0 ? '#2ebd85' : '#f6535d', shape: h.side > 0 ? 'arrowUp' : 'arrowDown', text: h.text })));
 }
 function drawLevels(v) {
-  const key = v ? [v.entry, v.stop, v.target, v.side].join() : ''; if (key === lineKey) return;
+  const key = v ? [off, v.entry, v.stop, v.target, v.side].join() : ''; if (key === lineKey) return;
   lineKey = key; priceLines.forEach(l => candles.removePriceLine(l));
-  priceLines = v ? [[v.entry, '#e8edf3', v.side > 0 ? 'BUY here' : 'SELL here'], [v.target, '#2ebd85', 'Take profit'], [v.stop, '#f6535d', 'Stop-loss']].map(([price, color, title]) => candles.createPriceLine({ price, color, title, lineWidth: 1, lineStyle: 2 })) : [];
+  priceLines = v ? [[v.entry, '#e8edf3', v.side > 0 ? 'BUY here' : 'SELL here'], [v.target, '#2ebd85', 'Take profit'], [v.stop, '#f6535d', 'Stop-loss']].map(([price, color, title]) => candles.createPriceLine({ price: price + off, color, title, lineWidth: 1, lineStyle: 2 })) : [];
   if (S.m) markers();
 }
 
@@ -132,9 +135,11 @@ function render() {
   $('conn').dataset.state = st.state;
   html('conn', `<i></i><span>${st.text}${st.state === 'live' ? ` <small>${Math.max(0, Math.round(st.lag))} ms</small>` : ''}</span>`);
   $('hero').classList.toggle('stale', !!S.book && st.state !== 'live');
-  const px = S.book && (S.book.bid + S.book.ask) / 2, spot = S.spot && now - S.spot.at < 300_000 ? S.spot : null, gap = spot && px ? spot.price - px : null;
-  set('price', px ? fmt(px) : '–'); set('spread', !S.book ? '' : st.state === 'live' ? `Bid ${fmt(S.book.bid)}  Ask ${fmt(S.book.ask)}` : `Not live. Last seen ${hm(S.book.t)}`);
-  set('spot', spot ? `Spot XAUUSD ${fmt(spot.price)} at ${hm(spot.at)}` : 'Spot XAUUSD not available');
+  const px = S.book && (S.book.bid + S.book.ask) / 2, own = U.view === 'contract' || !known;
+  set('priceName', own ? 'Binance contract (XAUUSDT)' : U.view === 'mt5' ? 'Gold, matched to your MT5' : 'Spot gold (XAUUSD)');
+  set('price', px ? P(px) : '–');
+  set('spread', !S.book ? '' : st.state !== 'live' ? `Not live. Last seen ${hm(S.book.t)}` : own ? `Bid ${fmt(S.book.bid)}  Ask ${fmt(S.book.ask)}` : `Binance ${fmt(px)}, shifted ${signed(off)}`);
+  set('spot', U.view === 'mt5' && !known ? 'Enter your MT5 price below to match' : U.view === 'spot' && !known ? 'Waiting for the spot price' : U.view === 'mt5' ? `Matched ${when(map.at)}` : '');
   let side = 'wait', word = 'NO SIGNAL', icon = '…', reason = S.error || (st.state === 'connecting' ? 'Loading market data' : 'Signals are paused until live data returns'), timer = '–', label = '', v = null;
   if (live) {
     v = active();
@@ -152,20 +157,20 @@ function render() {
   }
   $('hero').dataset.side = side; set('word', word); set('icon', icon); set('reason', reason); set('timer', timer); set('timerLabel', label);
   document.title = `${{ buy: '🟢 BUY', sell: '🔴 SELL', hold: '🟡 HOLD' }[side] ?? '⚪ No signal'} Gold ${U.tf}`;
-  drawLevels(v); renderTicket(v, live, gap);
+  drawLevels(v); renderTicket(v, live);
   if (S.B && S.m && (S.slot !== slot(now))) renderBest();
 }
 const lotsFor = (entry, stop) => { const oz = (U.budget * RISK.riskPct) / 100 / (Math.abs(entry - stop) + (entry * U.cost) / 1e4); return { oz, lots: oz / 100 }; };
-function renderTicket(v, live, gap) {
+function renderTicket(v, live) {
   if (!live || !S.book) return html('ticket', '');
   if (!v) {
     const h = trades().at(-1); if (!h) return html('ticket', '');
     const r = netR(h, U.cost);
-    return html('ticket', `<p>Last signal: <b class="${cls(h.side)}">${h.side > 0 ? 'BUY' : 'SELL'}</b> at ${fmt(h.entry)} on ${when(h.t)}, closed at ${fmt(h.exit)} (${CLOSED[h.why].toLowerCase()}). Result after costs: <span class="${cls(r)}">${signed(r, 2)}× the risk</span></p>`);
+    return html('ticket', `<p>Last signal: <b class="${cls(h.side)}">${h.side > 0 ? 'BUY' : 'SELL'}</b> at ${P(h.entry)} on ${when(h.t)}, closed at ${P(h.exit)} (${CLOSED[h.why].toLowerCase()}). Result after costs: <span class="${cls(r)}">${signed(r, 2)}× the risk</span></p>`);
   }
   const risk = Math.abs(v.entry - v.stop), reward = Math.abs(v.target - v.entry), fee = (v.entry * U.cost) / 1e4, move = v.side * ((v.side > 0 ? S.book.bid : S.book.ask) - v.entry), z = lotsFor(v.entry, v.stop);
-  const spot = p => (gap === null ? '' : `, about ${fmt(p + gap)} on spot`), item = (l, b, s, c = '') => `<li><span>${l}</span><b class="${c}">${b}</b><span>${s}</span></li>`;
-  html('ticket', `<ul>${item(v.side > 0 ? 'BUY at' : 'SELL at', fmt(v.entry), `Entry${spot(v.entry)}`, cls(v.side))}${item('Stop-loss', fmt(v.stop), `Risk ${fmt(risk)}${spot(v.stop)}`, 'sell')}${item('Take profit', fmt(v.target), `Reward ${fmt(reward)}${spot(v.target)}`, 'buy')}${item('Risk to reward', `1 : ${(reward / risk).toFixed(1)}`, `After costs: 1 : ${Math.max(0, (reward - fee) / (risk + fee)).toFixed(1)}`)}${item('Right now', signed(move), `${signed(move / risk, 1)}× the risk, before costs`, cls(move))}</ul>
+  const item = (l, b, s, c = '') => `<li><span>${l}</span><b class="${c}">${b}</b><span>${s}</span></li>`;
+  html('ticket', `<ul>${item(v.side > 0 ? 'BUY at' : 'SELL at', P(v.entry), `Entry`, cls(v.side))}${item('Stop-loss', P(v.stop), `Risk ${fmt(risk)}`, 'sell')}${item('Take profit', P(v.target), `Reward ${fmt(reward)}`, 'buy')}${item('Risk to reward', `1 : ${(reward / risk).toFixed(1)}`, `After costs: 1 : ${Math.max(0, (reward - fee) / (risk + fee)).toFixed(1)}`)}${item('Right now', signed(move), `${signed(move / risk, 1)}× the risk, before costs`, cls(move))}</ul>
   <p>${nameOf(id())}. Signal at ${when(v.entryT)}. Confirmation score ${v.score} of 100. Risking ${RISK.riskPct}% of your account means ${z.oz.toFixed(2)} oz (${z.lots.toFixed(3)} lots). Closes by 17:00 New York at the latest.</p>`);
 }
 
@@ -185,10 +190,10 @@ function renderSlow() {
   const list = fired ? [...fired.checks, { name: 'Risk limits passed', ok: true }] : [...w.checks, { name: 'Risk limits passed', ok: !block, text: block }];
   if (fired) set('checksTitle', `${fired.side > 0 ? 'BUY' : 'SELL'} checklist: ${STRATEGIES[U.k]}`);
   set('checksNote', fired ? `As it was when the open signal fired, ${hm(fired.entryT ?? fired.t)}.` : `Read at the ${U.tf} close, ${hm(w.t + TFS[U.tf])}. A signal needs every line ticked.`);
-  html('checkList', list.map(c => `<li class="${c.ok ? 'ok' : 'no'}"><b class="${c.ok ? 'buy' : 'dim'}" aria-label="${c.ok ? 'met' : 'not met'}">${c.ok ? '✓' : '✗'}</b><span>${c.name}</span>${c.text ? `<small>${c.text}</small>` : ''}</li>`).join(''));
+  html('checkList', list.map(c => `<li class="${c.ok ? 'ok' : 'no'}"><b class="${c.ok ? 'buy' : 'dim'}" aria-label="${c.ok ? 'met' : 'not met'}">${c.ok ? '✓' : '✗'}</b><span>${c.name}</span>${c.text ? `<small>${shiftText(c.text, off, fmt)}</small>` : ''}</li>`).join(''));
   const dir = x => (x > 0 ? '<span class="buy">Bullish</span>' : x < 0 ? '<span class="sell">Bearish</span>' : 'Mixed'), T = S.m.t, tf = TFS[U.tf], q = S.m.setup[tf].s, sw = [q[1] && { ...q[1], side: 1 }, q[-1] && { ...q[-1], side: -1 }].filter(Boolean).sort((a, b) => b.t - a.t)[0], gaps = T[tf].zones.filter(z => z.kind === 'Fair value gap');
   const g = s => gaps.filter(z => z.side === s).length, t = S.feed.now(), inS = ['london', 'ny'].filter(s => inSession(t, s)).map(s => SESSIONS[s]);
-  html('context', rows([['H4 trend', dir(T[H4].bias), 'Main direction'], ['H1 structure', dir(T[H1].trend), T[H1].event ? `Last ${T[H1].event.type} at ${fmt(T[H1].event.price)}` : ''], [`${U.tf} structure`, dir(T[tf].trend)], ['Liquidity sweep', sw ? sw.name[0].toUpperCase() + sw.name.slice(1) : 'None recent', sw ? `At ${hm(sw.t)}, points ${sw.side > 0 ? 'up' : 'down'}` : ''],
+  html('context', rows([['H4 trend', dir(T[H4].bias), 'Main direction'], ['H1 structure', dir(T[H1].trend), T[H1].event ? `Last ${T[H1].event.type} at ${P(T[H1].event.price)}` : ''], [`${U.tf} structure`, dir(T[tf].trend)], ['Liquidity sweep', sw ? sw.name[0].toUpperCase() + sw.name.slice(1) : 'None recent', sw ? `At ${hm(sw.t)}, points ${sw.side > 0 ? 'up' : 'down'}` : ''],
     ['Open fair value gaps', `${g(1)} up, ${g(-1)} down`], ['Session', inS.length ? inS.join(' and ') : 'Asian or between sessions']]));
   const e = trader();
   html('risk', rows([['Trades taken', `${e.taken} of ${RISK.maxDay}`], ['Lost today', `${e.lost.toFixed(2)}%`, `Limit ${RISK.lossPct}%`], ['Risk per trade', `${RISK.riskPct}%`, `$${((U.budget * RISK.riskPct) / 100).toFixed(2)} of $${U.budget.toLocaleString('en-US')}`], ['New trades', block ? '<span class="sell">Blocked</span>' : '<span class="buy">Allowed</span>', block]]));
@@ -196,8 +201,8 @@ function renderSlow() {
   const bands = S.B?.bands, hi = bands?.at(-1);
   set('scoreNote', `Fixed points for what agrees right now. It is not a chance of winning.${hi ? ` In the unseen years, signals scoring 80 or more won ${hi.win.toFixed(0)}% and averaged ${signed(hi.exp, 2)}× the risk after costs.` : ''}`);
   const px = S.bars.at(-1).c, open = S.m.pools.open, hiP = open.filter(p => p.side > 0).sort((a, b) => a.p - b.p).slice(0, 6).reverse(), loP = open.filter(p => p.side < 0).sort((a, b) => b.p - a.p).slice(0, 6), obs = T[H1].zones.filter(z => z.kind === 'Order block');
-  const row = p => `<tr><td>${p.name}</td><td>${fmt(p.p)}</td><td><div class="bar" title="Strength ${p.w} of 6"><i style="width:${(100 * Math.min(6, p.w)) / 6}%"></i></div></td><td>${signed(p.p - px)}</td></tr>`;
-  html('pools', `<tr><th>Possible target</th><th>Price</th><th>Estimated strength</th><th>Distance</th></tr>${hiP.map(row).join('')}<tr class="now"><td>Last close</td><td>${fmt(px)}</td><td></td><td></td></tr>${loP.map(row).join('')}${obs.map(z => `<tr><td class="${cls(z.side)}">H1 ${z.side > 0 ? 'bullish' : 'bearish'} order block</td><td colspan="2">${fmt(z.lo)} to ${fmt(z.hi)}</td><td>${signed((z.lo + z.hi) / 2 - px)}</td></tr>`).join('')}`);
+  const row = p => `<tr><td>${p.name}</td><td>${P(p.p)}</td><td><div class="bar" title="Strength ${p.w} of 6"><i style="width:${(100 * Math.min(6, p.w)) / 6}%"></i></div></td><td>${signed(p.p - px)}</td></tr>`;
+  html('pools', `<tr><th>Possible target</th><th>Price</th><th>Estimated strength</th><th>Distance</th></tr>${hiP.map(row).join('')}<tr class="now"><td>Last close</td><td>${P(px)}</td><td></td><td></td></tr>${loP.map(row).join('')}${obs.map(z => `<tr><td class="${cls(z.side)}">H1 ${z.side > 0 ? 'bullish' : 'bearish'} order block</td><td colspan="2">${P(z.lo)} to ${P(z.hi)}</td><td>${signed((z.lo + z.hi) / 2 - px)}</td></tr>`).join('')}`);
 }
 const tile = (k, n, badge, text) => `<button data-k="${k}" aria-pressed="${k === U.k}"><span>${n}</span>${badge}<em>${text}</em></button>`;
 
@@ -250,7 +255,7 @@ function renderHistory() {
   const from = S.feed.now() - LEAD.days * 864e5, ids = U.which === 'one' ? [id()] : IDS;
   const list = ids.flatMap(x => trades(x).filter(t => t.end > from).map(t => ({ id: x, ...t }))).sort((a, b) => b.t - a.t), s = stats([...list].reverse(), U.cost), n = list.filter(x => seen.has(`${x.id}|${x.t}`)).length;
   set('histNote', `Last ${LEAD.days} days: ${s.n ? `${s.n} trades, ${s.win.toFixed(0)}% won, ${signed(s.exp, 2)}× the risk on average after costs` : 'no trades'}. ${n} seen live in this browser. The rest were rebuilt from exchange candles with the same rules.`);
-  html('log', '<tr><th>Time</th><th>Strategy</th><th>Signal</th><th>Entry</th><th>Stop-loss</th><th>Take profit</th><th>Closed at</th><th>Closed by</th><th>Score</th><th>Result</th><th>Source</th></tr>' + (list.slice(0, 200).map(x => { const r = netR(x, U.cost); return `<tr><td>${when(x.t)}</td><td>${nameOf(x.id)}</td><td class="${cls(x.side)}">${x.side > 0 ? '▲ BUY' : '▼ SELL'}</td><td>${fmt(x.entry)}</td><td>${fmt(x.stop)}</td><td>${fmt(x.target)}</td><td>${fmt(x.exit)}</td><td>${CLOSED[x.why]}</td><td>${x.score}</td><td class="${cls(r)}">${signed(r, 2)}× risk</td><td class="dim">${seen.has(`${x.id}|${x.t}`) ? 'Live' : 'Rebuilt'}</td></tr>`; }).join('') || '<tr><td colspan="11" class="dim">No signals in this period</td></tr>'));
+  html('log', '<tr><th>Time</th><th>Strategy</th><th>Signal</th><th>Entry</th><th>Stop-loss</th><th>Take profit</th><th>Closed at</th><th>Closed by</th><th>Score</th><th>Result</th><th>Source</th></tr>' + (list.slice(0, 200).map(x => { const r = netR(x, U.cost); return `<tr><td>${when(x.t)}</td><td>${nameOf(x.id)}</td><td class="${cls(x.side)}">${x.side > 0 ? '▲ BUY' : '▼ SELL'}</td><td>${P(x.entry)}</td><td>${P(x.stop)}</td><td>${P(x.target)}</td><td>${P(x.exit)}</td><td>${CLOSED[x.why]}</td><td>${x.score}</td><td class="${cls(r)}">${signed(r, 2)}× risk</td><td class="dim">${seen.has(`${x.id}|${x.t}`) ? 'Live' : 'Rebuilt'}</td></tr>`; }).join('') || '<tr><td colspan="11" class="dim">No signals in this period</td></tr>'));
 }
 
 // ---------- controls ----------
@@ -267,9 +272,31 @@ const heatLabel = () => { $('heat').textContent = U.heat ? 'Heatmap on' : 'Heatm
 $('heat').onclick = () => { choose({ heat: !U.heat }); heatLabel(); }; heatLabel();
 $('sound').onclick = e => { sound = !sound; audio ??= new AudioContext(); audio.resume(); e.target.textContent = sound ? 'Sound on' : 'Sound off'; e.target.setAttribute('aria-pressed', sound); if (sound) beep(1); try { if (sound && Notification.permission === 'default') Notification.requestPermission(); } catch { /* not available on this device */ } };
 
-async function spot() { try { const r = await fetch('https://api.gold-api.com/price/XAU', { signal: AbortSignal.timeout(8000) }), d = await r.json(), at = Date.parse(d.updatedAt); if (d.price > 0 && at > 0) S.spot = { price: d.price, at }; } catch { /* shown as not available once stale */ } }
-S.feed = new Feed(SYMBOL, { history: onHistory, closed: onClosed, forming: b => { S.forming = b; const f = S.m && lastCandle(); if (f) candles.update(cbar(f)); redraw(); }, book: b => { S.book = b; redraw(); }, status: s => { S.status = s; redraw(); } }, { interval: '5m', step: M5, days: 104 });
-spot(); setInterval(spot, 60_000);
+/** Re-draws only when the shift has really moved, so the chart doesn't twitch. */
+function applyShift(force) {
+  const x = map.shift(U.view), now = x !== null, to = x ?? 0;
+  if (!force && now === known && Math.abs(to - off) < 0.3) return;
+  off = to; known = now; lineKey = ''; if (S.m) drawChart(); renderAll();
+}
+async function spot() {
+  try {
+    const r = await fetch('https://api.gold-api.com/price/XAU', { signal: AbortSignal.timeout(8000) }), d = await r.json(), at = Date.parse(d.updatedAt), now = S.feed.now();
+    if (d.price > 0 && now - at < 120_000 && isOpen(now)) { map.spot(d.price, at); store.set('map', map.saved); applyShift(); } // a closed market's last price says nothing about the gap
+  } catch { /* the last known gap stays in use */ }
+}
+function showView() { $('match').hidden = U.view !== 'mt5'; $('view').value = U.view; $('toMt5').hidden = U.view === 'mt5'; }
+function setView(v) { U.view = v; store.set('view', v); showView(); applyShift(true); }
+$('view').innerHTML = Object.entries(VIEWS).map(([v, n]) => `<option value="${v}">${n}</option>`).join(''); $('view').onchange = e => setView(e.target.value);
+$('toMt5').onclick = () => { setView('mt5'); $('mt5').focus(); };
+$('match').onsubmit = e => {
+  e.preventDefault(); const now = S.feed.now();
+  const bad = S.status.state !== 'live' ? 'Wait for live prices first' : !isOpen(now) ? 'Gold is closed. Match when it opens' : map.match(+$('mt5').value, S.book?.bid, now);
+  $('matchNote').className = bad ? 'sell' : 'buy'; set('matchNote', bad || 'Matched. If it drifts from MT5, enter the price again.');
+  if (!bad) { store.set('map', map.saved); $('mt5').value = ''; applyShift(true); }
+};
+showView();
+S.feed = new Feed(SYMBOL, { history: onHistory, closed: onClosed, forming: b => { S.forming = b; const f = S.m && lastCandle(); if (f) candles.update(cbar(f)); redraw(); }, book: b => { S.book = b; map.tick((b.bid + b.ask) / 2, b.t); redraw(); }, status: s => { S.status = s; redraw(); } }, { interval: '5m', step: M5, days: 104 });
+applyShift(true); setTimeout(spot, 2500); setInterval(spot, 15_000);
 renderSlow();
 fetch('models/gold.json').then(r => (r.ok ? r.json() : Promise.reject())).then(B => { S.B = B; renderAll(); }).catch(() => { html('btBest', 'Could not load the backtest results. Refresh the page.'); });
 window.addEventListener('online', spot);
