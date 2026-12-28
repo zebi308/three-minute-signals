@@ -82,11 +82,11 @@ export class Feed {
     // a socket can die silently, so replace one that has gone quiet
     for (const n of ['market', 'public']) if (this.socks[n] && quiet(n) > 12000) this.socks[n].reopen();
     let state, text;
-    if (!navigator.onLine || !up('market') || !up('public')) [state, text] = this.ready || !navigator.onLine ? ['offline', 'Disconnected, reconnecting'] : ['connecting', 'Connecting'];
+    if (!navigator.onLine || !up('market') || !up('public')) [state, text] = this.wasLive || !navigator.onLine ? ['offline', 'Disconnected, reconnecting'] : ['connecting', 'Connecting'];
     else if (!this.ready || !this.synced || this.lag === null) [state, text] = ['connecting', 'Loading candles'];
     else if (quiet('market') > QUIET || quiet('public') > BOOK_QUIET) [state, text] = ['offline', 'No data arriving'];
     else if (this.lag > MAX_LAG) [state, text] = ['delayed', `Delayed ${(this.lag / 1000).toFixed(1)}s`];
-    else [state, text] = ['live', 'Live'];
+    else { [state, text] = ['live', 'Live']; this.wasLive = true; }
     this.on.status({ state, text, lag: this.lag });
   }
 }

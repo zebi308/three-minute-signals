@@ -1,5 +1,6 @@
-import { Engine, FEATURES, HOLD_BARS, METHODS, MIN, decide, levels, summarise } from './engine.js';
+import { Engine, FEATURES, HOLD_BARS, METHODS, MIN, decide, levels, nyTime, summarise } from './engine.js';
 import { Feed } from './feed.js';
+import { DEFAULTS, check, rings, size } from './risk.js';
 
 const $ = id => document.getElementById(id);
 const INSTRUMENTS = [['XAUUSDT', 'Gold', 2], ['XAGUSDT', 'Silver', 3], ['BTCUSDT', 'Bitcoin', 1], ['ETHUSDT', 'Ethereum', 2], ['SOLUSDT', 'Solana', 2], ['XRPUSDT', 'XRP', 4]];
@@ -116,7 +117,9 @@ function render() {
   $('hero').dataset.side = side; set('word', word); set('icon', icon); set('reason', reason); set('timer', timer); set('timerLabel', label);
   document.title = `${side === 'buy' ? '🟢 BUY' : side === 'sell' ? '🔴 SELL' : side === 'hold' ? '🟡 HOLD' : '⚪ No signal'} ${S.name}`;
   drawLevels(v);
-  if (!S.model || !S.engine) return blankPlan(live);
+  $('gold').hidden = S.symbol !== 'XAUUSDT';
+  if (!S.model || !S.engine) { renderGold(null, false); return blankPlan(live); }
+  renderGold(v, live);
 
   if (v) {
     const m = similar(v.score, v.side), d = (a, b) => `${a > b ? '+' : '−'}${fmt(Math.abs(a - b))} from entry`;
@@ -135,6 +138,57 @@ function render() {
   renderIndicators(live);
   renderMethods(live);
 }
+
+// ---------- gold risk desk ----------
+const limits = { ...DEFAULTS, ...store.get('gold:limits', {}) };
+let alerts = store.get('gold:alerts', []);
+function renderGold(v, live) {
+  if (S.symbol !== 'XAUUSDT') return;
+  const mark = $('gVerdict');
+  if (!live || !S.book) { mark.className = 'dim'; set('gVerdict', 'Paused until live data returns'); html('gRules', ''); return set('gNote', ''); }
+  const price = (S.book.bid + S.book.ask) / 2, amount = s => `${s.oz.toFixed(3)} oz (${s.lots.toFixed(4)} lots), about $${s.value.toFixed(0)}`;
+  if (!v) {
+    const stop = S.engine.last.ind.atr * 1.5, s = size(limits, price, stop, cost);
+    mark.className = 'dim'; set('gVerdict', 'No signal to check'); html('gRules', '');
+    return set('gNote', `If one fired now with a typical stop ${fmt(stop)} away, your limits allow ${amount(s)}. It would lose about $${s.loss.toFixed(2)} at the stop. Set by ${s.limit}.`);
+  }
+  const now = S.feed.now(), day = new Date(now).setHours(0, 0, 0, 0);
+  const r = check(limits, { side: v.side, age: (now - v.entryT) / 1000, stopDist: Math.abs(v.entry - v.stop), price: v.entry, cost, now, today: S.history.filter(h => h.t >= day && h.t !== v.entryT).length + 1 });
+  mark.className = r.pass ? 'buy' : 'sell';
+  set('gVerdict', r.pass ? `PASS: up to ${amount(r.size)}` : 'BLOCK: outside your limits');
+  html('gRules', r.rules.map(x => `<tr><td>${x.name}</td><td>${x.text}</td><td class="${x.ok ? 'buy' : 'sell'}">${x.ok ? 'Pass' : 'Block'}</td></tr>`).join(''));
+  const t = summarise(S.test, cost);
+  set('gNote', `${r.pass ? `Loses about $${r.size.loss.toFixed(2)} if the stop is hit. ` : ''}A pass only means the trade fits your limits.${t.high < 0 ? ' This method still lost money in testing.' : ''}`);
+}
+/** Price when the last New York gold day ended, at 17:00. */
+function lastClose() { for (let i = S.bars.length - 1; i >= 0; i--) if (nyTime(S.bars[i].t).h === 16 && nyTime(S.bars[i].t + MIN).h === 17) return S.bars[i].c; return 0; }
+function renderAlerts() {
+  html('aList', alerts.map((a, i) => `<li class="${a.rang ? 'rang' : ''}"><span>${{ above: 'Rises to', below: 'Falls to', move: 'Moves' }[a.type]} ${a.value.toLocaleString('en-US')}${a.type === 'move' ? '%' : ''}${a.rang ? `: rang ${clock(a.rang)} at ${a.at.toFixed(2)}` : ''}</span><span>${a.rang ? `<button data-reset="${i}">Reset</button> ` : ''}<button data-del="${i}">Remove</button></span></li>`).join(''));
+}
+function saveAlerts() { store.set('gold:alerts', alerts); renderAlerts(); }
+function checkAlerts(b) {
+  if (S.symbol !== 'XAUUSDT' || S.status.state !== 'live' || !S.bars) return;
+  const price = (b.bid + b.ask) / 2;
+  for (const a of alerts) if (rings({ ...a, ref: a.type === 'move' && !a.rang ? lastClose() : 0 }, price)) {
+    a.rang = Date.now(); a.at = price; saveAlerts(); beep(1, true);
+    try { if (Notification.permission === 'granted') new Notification(`Gold alert: ${price.toFixed(2)}`); } catch { /* not available on this device */ }
+  }
+}
+for (const e of $('gSet').elements) { if (e.type === 'checkbox') e.checked = limits[e.name]; else e.value = limits[e.name]; }
+$('gSet').onsubmit = e => e.preventDefault();
+$('gSet').onchange = ({ target: e }) => {
+  if (e.type !== 'checkbox' && (!e.checkValidity() || e.value === '')) { e.value = limits[e.name]; return; }
+  limits[e.name] = e.type === 'checkbox' ? e.checked : +e.value; store.set('gold:limits', limits); redraw();
+};
+$('aForm').onsubmit = e => {
+  e.preventDefault(); const f = e.target, value = +f.value.value;
+  if (!(value > 0)) return;
+  alerts.push({ type: f.type.value, value, rang: 0 }); f.value.value = ''; saveAlerts();
+  try { if (Notification.permission === 'default') Notification.requestPermission(); } catch { /* not available on this device */ }
+};
+$('aList').onclick = ({ target: e }) => { if (e.dataset.del) alerts.splice(+e.dataset.del, 1); else if (e.dataset.reset) alerts[+e.dataset.reset].rang = 0; else return; saveAlerts(); };
+renderAlerts();
+addEventListener('pointerdown', () => { audio ??= new AudioContext(); audio.resume(); }); // browsers only allow sound after a click
 
 function blankPlan(live) {
   set('planTitle', 'Trade plan');
@@ -220,8 +274,8 @@ function onClosed(b) {
   if (r.signal && S.status.state === 'live') { S.liveEntries.add(b.t + MIN); beep(r.signal.side); }
   redraw();
 }
-function beep(side) {
-  if (!sound || !audio) return;
+function beep(side, always) {
+  if (!(sound || always) || !audio) return;
   [0, 0.18].forEach((d, i) => { const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = side > 0 ? [520, 780][i] : [520, 350][i]; g.gain.value = 0.15; o.connect(g).connect(audio.destination); o.start(audio.currentTime + d); o.stop(audio.currentTime + d + 0.15); });
 }
 
@@ -258,7 +312,7 @@ async function select(symbol) {
   const mine = fn => (...a) => { if (S === me) fn(...a); };
   me.feed = new Feed(symbol, { history: mine(onHistory), closed: mine(onClosed),
     forming: mine(b => { S.forming = b; S.preview = S.engine.ind.peek(b); candles.update(cbar(b)); redraw(); }),
-    book: mine(b => { S.book = b; redraw(); }), status: mine(s => { S.status = s; redraw(); }) });
+    book: mine(b => { S.book = b; checkAlerts(b); redraw(); }), status: mine(s => { S.status = s; redraw(); }) });
 }
 
 function pickCost(bp, custom = !COSTS.some(c => c[0] === bp)) {
